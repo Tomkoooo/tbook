@@ -4,7 +4,7 @@ import { createBookingWithCheckout } from "@tbook/services";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import "../index";
 import { EmailDeliveryModel, EventEmailModel } from "../event-emails/model";
-import { setEventEmailTransporter } from "../event-emails/service";
+import { createEventEmail, setEventEmailTransporter } from "../event-emails/service";
 import { lookupGuest } from "../guest-portal/service";
 import { setModuleMailTransporter } from "../shared/mail";
 import { captainRoutesForEmail, returnNoticeRecipients, returnTimeOptions, sendCaptainLink, sendReturnTimeNotice, setReturnNoticeScheduler, setReturnTime } from "./captain";
@@ -188,8 +188,43 @@ describe("captain page: return time, return mode, captain link", () => {
     // The demo token is not a captain token.
     expect(await findRouteByCaptainToken(demo)).toBeNull();
 
+    // A later send rotates only the captain token: the demo link keeps working.
+    await sendCaptainLink(orgId, busId, { baseUrl: "https://tbook.example.hu/" });
+    expect(await findRouteByCaptainPageToken(demo)).toMatchObject({ demo: true });
+    expect(await findRouteByCaptainToken(link![1]!)).toBeNull();
+
     await BusRouteModel.updateOne({ _id: busId }, { captainEmail: "" });
     await expect(sendCaptainLink(orgId, busId, { baseUrl: "https://x" })).rejects.toThrow(/e-mail address first/);
+  });
+
+  it("gives the captain e-mail the first stop's city, address and departure", async () => {
+    await BusRouteModel.updateOne(
+      { _id: busId },
+      {
+        city: "Szombathely-Győr",
+        stops: [
+          { city: "Szombathely", pickupPoint: "9700 Szombathely, Rákóczi Ferenc utca 23", departureAt: new Date("2026-12-04T11:50:00Z") },
+          { city: "Győr", pickupPoint: "9027 Győr, Puskás Tivadar utca 37.", departureAt: new Date("2026-12-04T13:30:00Z") },
+        ],
+      },
+    );
+    await createEventEmail(orgId, eventId, {
+      name: "Kapitányi link",
+      subject: "Link – {{bus.code}}",
+      body: "<p>Szia {{firstName}}!</p><p>{{link}}|{{bus.city}}|{{bus.pickupPoint}}|{{bus.code}}|{{bus.departure}}</p>",
+      trigger: "bus_captain_link",
+      audience: "registered",
+      active: true,
+    });
+    await sendCaptainLink(orgId, busId, { baseUrl: "https://tbook.example.hu" });
+    expect(sent[0]!.html).toMatch(/captain\/[\w-]+\|Szombathely\|9700 Szombathely, Rákóczi Ferenc utca 23\|B01\|2026\. december 4\. 12:50/);
+  });
+
+  it("refuses to send captain links while the captain-link e-mail is switched off", async () => {
+    await createEventEmail(orgId, eventId, { name: "Kapitányi link", subject: "x", body: "<p>{{link}}</p>", trigger: "bus_captain_link", audience: "registered", active: false });
+    await expect(sendCaptainLink(orgId, busId, { baseUrl: "https://x" })).rejects.toThrow(/switched off/);
+    expect(sent).toHaveLength(0);
+    expect((await route()).captainTokenHash ?? null).toBeNull();
   });
   it("signed captain links open the bus until they expire, and break on tampering or a new captain", async () => {
     const now = Date.now();

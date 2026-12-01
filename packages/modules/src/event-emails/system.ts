@@ -106,6 +106,8 @@ export const SYSTEM_EMAILS: SystemEmailInfo[] = [
       { key: "link", label: "The captain's link (passenger list, boarding, return time)", sample: "https://tbook.example.hu/captain/abc123" },
       { key: "bus.code", label: "Bus: identifier", sample: "B03" },
       { key: "bus.routeName", label: "Bus: route name", sample: "Szeged" },
+      { key: "bus.city", label: "Bus: city of the first stop", sample: "Szeged" },
+      { key: "bus.pickupPoint", label: "Bus: pickup address of the first stop", sample: "6724 Szeged, Pulz utca 44." },
       { key: "bus.departure", label: "Bus: departure (first stop)", sample: "2026. december 4. 15:30" },
       { key: "passengerCount", label: "Passengers booked on the bus", sample: "48" },
       { key: "returnTimeOptions", label: "Return times the captain can choose", sample: "23:00, 23:30, 00:00, 00:30, 01:00, 01:30, 02:00" },

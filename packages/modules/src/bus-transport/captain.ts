@@ -7,7 +7,7 @@ import { EventEmailModel, type IEventEmail } from "../event-emails/model";
 import { createEventEmail, sendSystemEmailToAttendee, sendSystemEmailToContact, systemEmailPlan } from "../event-emails/service";
 import { plainTextToTemplateHtml } from "../event-emails/system";
 import { BusCaptainInformModel, BusReturnInformModel, BusRouteModel, type IBusRoute } from "./model";
-import { busForAttendee, formatDeparture, getRouteForOrg, listRoutes, rotateCaptainToken, routeAttendees, routeStops, signCaptainLink, type RouteAttendee } from "./service";
+import { busForAttendee, effectiveStop, formatDeparture, getRouteForOrg, listRoutes, rotateCaptainToken, routeAttendees, routeStops, signCaptainLink, type RouteAttendee } from "./service";
 
 /**
  * The bus captain's details for passengers. A captain is often named only
@@ -250,7 +250,8 @@ export async function sendCaptainLink(
   const plan = await captainLinkPlan(organizationId, event);
   const token = await rotateCaptainToken(organizationId, routeId);
   const link = `${opts.baseUrl.replace(/\/+$/, "")}/captain/${token}`;
-  const first = routeStops(route)[0];
+  // The bus's first stop (where it starts): city, address and time for the captain's e-mail.
+  const first = effectiveStop(route, routeStops(route).length > 0 ? 0 : null);
   const passengers = await routeAttendees(route);
   const options = await returnTimeOptionsForEvent(String(route.eventId));
   const ok = await sendSystemEmailToContact(
@@ -262,7 +263,9 @@ export async function sendCaptainLink(
         link,
         "bus.code": route.code,
         "bus.routeName": route.city,
-        "bus.departure": formatDeparture(first?.departureAt ?? route.departureAt),
+        "bus.city": first.city,
+        "bus.pickupPoint": first.pickupPoint,
+        "bus.departure": formatDeparture(first.departureAt ?? route.departureAt),
         passengerCount: String(passengers.length),
         returnTimeOptions: options.join(", "),
       },
