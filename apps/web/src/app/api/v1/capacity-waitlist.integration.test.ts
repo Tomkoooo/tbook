@@ -309,7 +309,7 @@ describe("v1: capacity, waitlists and preview mode (Hálózatok Ünnepe)", () =>
     const entry = await waitlist.WaitlistEntryModel.findOne({ "customer.email": "bus@example.com" });
     expect(entry!.status).toBe("registered");
     const booking = await BookingModel.findById(entry!.bookingId);
-    expect(booking!.attendees[0]!.fields.bus).toBe("waitlist");
+    expect(booking!.attendees[0]!.fields.bus).toBe(`waitlist:${routeId}`); // the wanted route is kept
     expect((await busTransport.BusRouteModel.findById(routeId))!.seatsTaken).toBe(2);
     expect(mailsTo("bus@example.com")[0]!.html).toContain("buszos várólistára");
     expect(mailsTo("7002@example.com")[0]!.html).toContain("Várólistán (értesítünk)");
@@ -322,7 +322,7 @@ describe("v1: capacity, waitlists and preview mode (Hálózatok Ünnepe)", () =>
 
     const { body } = await readEvent();
     const busField = body.event.attendeeFieldSchema.find((f: { key: string }) => f.key === "bus");
-    expect(busField.choices.map((c: { value: string }) => c.value)).toEqual(["waitlist"]); // the full bus isn't selectable
+    expect(busField.choices.map((c: { value: string }) => c.value)).toEqual([`waitlist:${routeId}`, "waitlist"]); // the full bus isn't selectable
     expect(body.event.fieldChoiceDetails.bus.at(-1)).toEqual({
       value: "waitlist",
       label: "Nincs szabad hely – értesítést kérek, ha felszabadul",
