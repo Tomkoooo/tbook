@@ -26,6 +26,8 @@ export interface BookingRow extends Record<string, unknown> {
   paidVia: string;
   invoiceStatus: string;
   invoiceSource: string;
+  /** With a search: the guests of this booking it found, e.g. "Megyeri Zoltán — 2nd guest · WT50-HNEG · checked in". */
+  matches: Array<{ name: string; position: number; registrationNumber: string | null; ticketStatus: string | null }>;
 }
 
 export interface AttendeeTableRow extends Record<string, unknown> {

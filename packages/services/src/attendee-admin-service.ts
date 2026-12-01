@@ -1,6 +1,6 @@
 import { BookingModel, VoucherModel, eventGroupRepository, eventRepository } from "@tbook/db";
 import { isCheckboxChecked } from "@tbook/domain";
-import type { AttendeeFieldDef } from "@tbook/schemas";
+import { buildWordSearchFilter, type AttendeeFieldDef } from "@tbook/schemas";
 import { ActionError } from "@tbook/actions";
 
 /**
@@ -69,10 +69,6 @@ export interface AttendeeListResult {
 const MAX_PAGE_SIZE = 250;
 const BREAKDOWN_SCAN_LIMIT = 20000;
 
-function escapeRegex(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
 async function orgEvents(organizationId: string) {
   const groups = await eventGroupRepository.findByOrganizationId(organizationId);
   const perGroup = await Promise.all(groups.map((group) => eventRepository.findByGroupId(String(group._id))));
@@ -120,11 +116,9 @@ export async function listAttendeesForOrg(organizationId: string, query: Attende
       and.push({ [path]: { $in: values } });
     }
   }
-  const needle = query.search?.trim();
-  if (needle) {
-    const pattern = new RegExp(escapeRegex(needle), "i");
-    and.push({ $or: [{ displayName: pattern }, { registrationNumber: pattern }, ...fields.filter((field) => field.type !== "checkbox").map((field) => ({ [`attendeeFields.${field.key}`]: pattern }))] });
-  }
+  // Word by word, accents ignored: "megyeri zoltan", an e-mail, an employee ID or "WT50HNEG" all find the guest.
+  const words = buildWordSearchFilter(query.search, ["displayName", ...fields.filter((field) => field.type !== "checkbox").map((field) => `attendeeFields.${field.key}`)], ["registrationNumber"]);
+  if (words) and.push(words);
   const filter = { $and: and };
 
   const sortKey = query.sortBy?.startsWith("answer:") && fieldByKey.has(query.sortBy.slice(7)) ? `attendeeFields.${query.sortBy.slice(7)}` : ({ name: "displayName", registrationNumber: "registrationNumber", status: "checkedInAt", event: "eventSnapshot.name" } as Record<string, string>)[query.sortBy ?? ""] ?? "createdAt";

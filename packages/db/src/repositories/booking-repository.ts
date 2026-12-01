@@ -1,4 +1,5 @@
 import { Types, type QueryFilter } from "mongoose";
+import { buildWordSearchFilter } from "@tbook/schemas";
 import { BookingModel, type IBooking } from "../models/booking";
 
 /**
@@ -22,8 +23,15 @@ export interface BookingListFilter {
   eventId?: string;
   groupId?: string;
   hotelId?: string;
-  /** Matched against customer name / email / phone, case-insensitively. */
+  /**
+   * Word by word, accents and case ignored (see @tbook/schemas search-text):
+   * every word matches the booker (name / e-mail / phone / event name /
+   * booking registration number) or one and the same attendee (their
+   * registration number or any answer under `searchFieldKeys`).
+   */
   search?: string;
+  /** Attendee answer keys the search looks in (e.g. "email", "torzsszam"); the caller collects them from the events' field schemas. */
+  searchFieldKeys?: string[];
   createdFrom?: Date;
   createdTo?: Date;
   /** Only these bookings (resolved by the caller, e.g. from guest tags / check-in state). */
@@ -42,11 +50,6 @@ function withoutTests(filter: BookingListFilter): BookingListFilter {
 }
 
 export type BookingSortKey = "createdAt" | "totalHuf" | "eventName" | "customerName";
-
-/** Escapes a user-supplied search term so it can't act as a regex. */
-function escapeRegex(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
 
 /** Builds the Mongo filter for a scoped, filtered admin booking query. */
 export function buildBookingQuery(scope: BookingScope, filter: BookingListFilter = {}): QueryFilter<IBooking> {
@@ -75,10 +78,11 @@ export function buildBookingQuery(scope: BookingScope, filter: BookingListFilter
 
   const search = filter.search?.trim();
   if (search) {
-    const rx = new RegExp(escapeRegex(search), "i");
+    const booker = buildWordSearchFilter(search, ["customer.name", "customer.email", "customer.phone", "eventName"], ["registrationNumber"]);
+    const attendee = buildWordSearchFilter(search, [...new Set(filter.searchFieldKeys ?? [])].filter((key) => /^[\w-]+$/.test(key)).map((key) => `fields.${key}`), ["registrationNumber"]);
     // $and so the search's own $or can't overwrite the scope's $or above —
     // that would silently widen the query across every organization.
-    query.$and = [{ $or: [{ "customer.name": rx }, { "customer.email": rx }, { "customer.phone": rx }, { eventName: rx }] }];
+    if (booker && attendee) query.$and = [{ $or: [booker, { attendees: { $elemMatch: attendee } }] }];
   }
 
   return query;
