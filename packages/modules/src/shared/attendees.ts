@@ -60,14 +60,26 @@ export async function listEventAttendees(eventId: string, fieldFilter?: { fieldK
   return fieldFilter ? rows.filter((row) => String(row.fields[fieldFilter.fieldKey] ?? "") === fieldFilter.value) : rows;
 }
 
-/** Splits a full name for a greeting. Hungarian order (family name first) unless told otherwise. */
+/** A Hungarian married-name part: "Horváthné", "Zoltánné" (the husband's name + "-né"). */
+const MARRIED_PART = /\p{L}{2,}né$/u;
+
+/**
+ * Splits a full name for a greeting. Hungarian order (family name first)
+ * unless told otherwise. Hungarian married names keep their own given name
+ * only in the "Horváthné Kostyó Mónika" form: the married name and the
+ * maiden family name come first, so the greeting is "Mónika". A name like
+ * "Varga Istvánné" carries no own given name, so it is greeted whole.
+ */
 export function givenName(fullName: string, order: "family_first" | "given_first" = "family_first"): string {
   const parts = fullName.trim().split(/\s+/).filter(Boolean);
   if (parts.length <= 1) return parts[0] ?? "";
   // "dr." and similar prefixes are not names.
   const named = parts.filter((part) => !/^(dr|ifj|id|özv|prof)\.?$/i.test(part));
   if (named.length === 0) return parts[parts.length - 1]!;
-  return order === "family_first" ? named.slice(1).join(" ") || named[0]! : named[0]!;
+  if (order === "given_first") return named[0]!;
+  if (named.length >= 2 && MARRIED_PART.test(named[named.length - 1]!)) return named.join(" ");
+  if (named.length >= 3 && MARRIED_PART.test(named[0]!)) return named.slice(2).join(" ");
+  return named.slice(1).join(" ") || named[0]!;
 }
 
 /**
