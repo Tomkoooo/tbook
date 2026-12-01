@@ -44,6 +44,8 @@ export const baseConfig = tseslint.config(
       "**/coverage/**",
       "**/*.config.*",
       "**/next-env.d.ts",
+      // Local, git-ignored DB task backups (restore scripts kept next to their data).
+      "backups/**",
     ],
   },
 );

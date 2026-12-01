@@ -28,14 +28,27 @@ export interface IBusRoute extends Document {
   stops: BusStop[];
   /** Free text about the return trip (no fixed time: the captain coordinates it). */
   returnInfo: string;
+  /**
+   * The return departure the captain picked on their page ("HH:MM", one of
+   * the module setting `returnTimeOptions`), "" while not chosen yet.
+   */
+  returnTime: string;
+  returnTimeSetAt: Date | null;
+  /** "captain:<route code>" or "user:<user id>". */
+  returnTimeSetBy: string;
   capacity: number;
   /** Seats held by active registrations; changed only by atomic $inc (reserve/release) or a recount. */
   seatsTaken: number;
   captainName: string;
   captainPhone: string;
+  /** Where the captain's link e-mail ("bus_captain_link") goes. */
+  captainEmail: string;
   /** SHA-256 of the captain's access link token; the link itself is shown once. */
   captainTokenHash: string | null;
   captainTokenHint: string;
+  /** SHA-256 of a demo link: the captain page without saving (to show organisers what captains see). */
+  captainDemoTokenHash: string | null;
+  captainDemoTokenHint: string;
   notes: string;
   active: boolean;
   sortOrder: number;
@@ -61,12 +74,18 @@ const BusRouteSchema = new Schema<IBusRoute>(
       default: [],
     },
     returnInfo: { type: String, default: "" },
+    returnTime: { type: String, default: "" },
+    returnTimeSetAt: { type: Date, default: null },
+    returnTimeSetBy: { type: String, default: "" },
     capacity: { type: Number, required: true, min: 0 },
     seatsTaken: { type: Number, default: 0, min: 0 },
     captainName: { type: String, default: "" },
     captainPhone: { type: String, default: "" },
+    captainEmail: { type: String, default: "" },
     captainTokenHash: { type: String, default: null, index: true },
     captainTokenHint: { type: String, default: "" },
+    captainDemoTokenHash: { type: String, default: null, index: true },
+    captainDemoTokenHint: { type: String, default: "" },
     notes: { type: String, default: "" },
     active: { type: Boolean, default: true },
     sortOrder: { type: Number, default: 0 },
@@ -119,6 +138,76 @@ BusCaptainInformSchema.index({ eventId: 1, attendeeKey: 1 }, { unique: true });
 export const BusCaptainInformModel: Model<IBusCaptainInform> =
   mongoose.models.TBookBusCaptainInform ??
   mongoose.model<IBusCaptainInform>("TBookBusCaptainInform", BusCaptainInformSchema, "tbookbuscaptaininforms");
+
+export const returnModes = ["bus", "own"] as const;
+export type ReturnMode = (typeof returnModes)[number];
+
+/**
+ * How a passenger goes home: on this bus or on their own, marked by the
+ * captain (or an organiser). One row per attendee; clearing sets `mode`
+ * to null (rows are never deleted).
+ */
+export interface IBusReturnMode extends Document {
+  organizationId: Types.ObjectId;
+  eventId: Types.ObjectId;
+  routeId: Types.ObjectId;
+  bookingId: Types.ObjectId;
+  attendeeKey: string;
+  mode: ReturnMode | null;
+  markedBy: string;
+  markedAt: Date;
+}
+
+const BusReturnModeSchema = new Schema<IBusReturnMode>(
+  {
+    organizationId: { type: Schema.Types.ObjectId, ref: "TBookOrganization", required: true },
+    eventId: { type: Schema.Types.ObjectId, ref: "TBookEvent", required: true },
+    routeId: { type: Schema.Types.ObjectId, ref: "TBookBusRoute", required: true, index: true },
+    bookingId: { type: Schema.Types.ObjectId, ref: "TBookBooking", required: true },
+    attendeeKey: { type: String, required: true },
+    mode: { type: String, enum: returnModes, default: null },
+    markedBy: { type: String, default: "" },
+    markedAt: { type: Date, required: true },
+  },
+  { timestamps: false },
+);
+BusReturnModeSchema.index({ eventId: 1, attendeeKey: 1 }, { unique: true });
+
+export const BusReturnModeModel: Model<IBusReturnMode> =
+  mongoose.models.TBookBusReturnMode ?? mongoose.model<IBusReturnMode>("TBookBusReturnMode", BusReturnModeSchema, "tbookbusreturnmodes");
+
+/**
+ * "This guest was e-mailed the bus's return time": one row per attendee,
+ * with the route and the time sent. A new time (or another bus) makes the
+ * guest "not told" again.
+ */
+export interface IBusReturnInform extends Document {
+  eventId: Types.ObjectId;
+  routeId: Types.ObjectId;
+  bookingId: Types.ObjectId;
+  attendeeKey: string;
+  returnTime: string;
+  test: boolean;
+  informedAt: Date;
+}
+
+const BusReturnInformSchema = new Schema<IBusReturnInform>(
+  {
+    eventId: { type: Schema.Types.ObjectId, ref: "TBookEvent", required: true },
+    routeId: { type: Schema.Types.ObjectId, ref: "TBookBusRoute", required: true, index: true },
+    bookingId: { type: Schema.Types.ObjectId, ref: "TBookBooking", required: true },
+    attendeeKey: { type: String, required: true },
+    returnTime: { type: String, required: true },
+    test: { type: Boolean, default: false },
+    informedAt: { type: Date, required: true },
+  },
+  { timestamps: false },
+);
+BusReturnInformSchema.index({ eventId: 1, attendeeKey: 1 }, { unique: true });
+
+export const BusReturnInformModel: Model<IBusReturnInform> =
+  mongoose.models.TBookBusReturnInform ??
+  mongoose.model<IBusReturnInform>("TBookBusReturnInform", BusReturnInformSchema, "tbookbusreturninforms");
 
 export const boardingStatuses = ["boarded", "not_boarded"] as const;
 export type BoardingStatus = (typeof boardingStatuses)[number];

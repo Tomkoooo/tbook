@@ -61,6 +61,7 @@ export async function saveBusRouteAction(eventId: string, routeId: string | null
       capacity: Number.parseInt(text(formData, "capacity"), 10),
       captainName: text(formData, "captainName"),
       captainPhone: text(formData, "captainPhone"),
+      captainEmail: text(formData, "captainEmail"),
       notes: text(formData, "notes"),
       active: formData.get("active") !== null,
       sortOrder: Number.parseInt(text(formData, "sortOrder") || "0", 10) || 0,
@@ -110,6 +111,99 @@ export async function rotateCaptainLinkAction(routeId: string): Promise<BusActio
     return { ok: true, message: "New captain link created. Any earlier link stops working.", captainUrl: `${await appBaseUrl()}/captain/${token}` };
   } catch (error) {
     return fail(error, "rotateCaptainLinkAction");
+  }
+}
+
+/** A demo link: the captain page for this bus, with real names, that saves nothing (to show organizers). */
+export async function rotateCaptainDemoLinkAction(routeId: string): Promise<BusActionResult> {
+  try {
+    const { organizationId } = await requireOrgPermission("bus:manage");
+    const token = await busTransport.rotateCaptainDemoToken(organizationId, routeId);
+    revalidatePath("/admin/events/[eventId]", "layout");
+    return { ok: true, message: "Demo link created (nothing is saved on it). Any earlier demo link stops working.", captainUrl: `${await appBaseUrl()}/captain/${token}` };
+  } catch (error) {
+    return fail(error, "rotateCaptainDemoLinkAction");
+  }
+}
+
+/** E-mails one bus's captain a new link ("bus_captain_link"); the earlier link stops working. */
+export async function sendCaptainLinkAction(routeId: string): Promise<BusActionResult> {
+  try {
+    const { organizationId } = await requireOrgPermission("bus:manage");
+    const route = await busTransport.getRouteForOrg(organizationId, routeId);
+    await requireBusEvent(String(route.eventId));
+    const result = await busTransport.sendCaptainLink(organizationId, routeId, { baseUrl: await appBaseUrl() });
+    revalidatePath("/admin/events/[eventId]", "layout");
+    return result.sent ? { ok: true, message: `Captain link e-mailed to ${result.to}.` } : { ok: false, message: result.error };
+  } catch (error) {
+    return fail(error, "sendCaptainLinkAction");
+  }
+}
+
+/** E-mails every active bus with a captain e-mail its captain link (new links; earlier ones stop working). */
+export async function sendAllCaptainLinksAction(eventId: string): Promise<BusActionResult> {
+  try {
+    const { organizationId } = await requireBusEvent(eventId);
+    const baseUrl = await appBaseUrl();
+    const routes = (await busTransport.listRoutes(eventId)).filter((route) => route.active && route.captainEmail?.trim());
+    const sent: string[] = [];
+    const failed: string[] = [];
+    for (const route of routes) {
+      const result = await busTransport.sendCaptainLink(organizationId, String(route._id), { baseUrl }).catch((error: unknown) => ({
+        sent: false,
+        code: route.code,
+        error: error instanceof Error ? error.message : String(error),
+      }));
+      (result.sent ? sent : failed).push(result.sent ? route.code : `${route.code} (${result.error})`);
+    }
+    revalidatePath(`/admin/events/${eventId}`, "layout");
+    const parts = [`Captain links e-mailed: ${sent.length} of ${routes.length}${sent.length ? ` (${sent.join(", ")})` : ""}.`];
+    if (failed.length) parts.push(`Failed: ${failed.join("; ")}.`);
+    return { ok: failed.length === 0, message: parts.join(" ") };
+  } catch (error) {
+    return fail(error, "sendAllCaptainLinksAction");
+  }
+}
+
+/** An organizer sets (or clears) a bus's return departure. */
+export async function setReturnTimeAdminAction(routeId: string, time: string | null): Promise<BusActionResult> {
+  try {
+    const { organizationId, userId } = await requireOrgPermission("bus:board");
+    const route = await busTransport.getRouteForOrg(organizationId, routeId);
+    await busTransport.setReturnTime(route, time, `user:${userId}`, { allowClear: true });
+    revalidatePath("/admin/events/[eventId]", "layout");
+    return { ok: true };
+  } catch (error) {
+    return fail(error, "setReturnTimeAdminAction");
+  }
+}
+
+export async function setReturnModeAdminAction(routeId: string, attendeeKey: string, mode: string | null): Promise<BusActionResult> {
+  try {
+    const { organizationId, userId } = await requireOrgPermission("bus:board");
+    const route = await busTransport.getRouteForOrg(organizationId, routeId);
+    if (mode !== null && !(busTransport.returnModes as readonly string[]).includes(mode)) throw ActionError.validation("Unknown return mode.");
+    await busTransport.setReturnMode(route, attendeeKey, mode as busTransport.ReturnMode | null, `user:${userId}`);
+    revalidatePath(`/admin/events/${route.eventId}/bus/${routeId}`);
+    return { ok: true };
+  } catch (error) {
+    return fail(error, "setReturnModeAdminAction");
+  }
+}
+
+/** E-mails the bus's return time to its passengers not told this time yet ("bus_return_time"). */
+export async function sendReturnTimeNoticeAction(routeId: string): Promise<BusActionResult> {
+  try {
+    const { organizationId } = await requireOrgPermission("bus:manage");
+    const route = await busTransport.getRouteForOrg(organizationId, routeId);
+    await requireBusEvent(String(route.eventId));
+    const result = await busTransport.sendReturnTimeNotice(routeId, { organizationId });
+    revalidatePath("/admin/events/[eventId]", "layout");
+    const parts = [`${result.sent} of ${result.total} passengers e-mailed the return time.`];
+    if (result.failed > 0) parts.push(`${result.failed} failed (see the email's delivery log on the Emails page).`);
+    return { ok: result.failed === 0, message: parts.join(" ") };
+  } catch (error) {
+    return fail(error, "sendReturnTimeNoticeAction");
   }
 }
 

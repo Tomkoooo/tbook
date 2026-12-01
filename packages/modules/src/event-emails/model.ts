@@ -11,11 +11,11 @@ import mongoose, { Schema, type Document, type Model, Types } from "mongoose";
  *    and an interrupted send is continued by the server on its own;
  *  - a system trigger (see `systemEmailTriggers`): the event's own text for
  *    a message a module sends (waitlist, bus seat freed, bus captain
- *    notice, cancellation). At
+ *    notice, cancellation, captain link, bus return time). At
  *    most one per trigger and event; inactive = that message isn't sent at
  *    all; no template = the module's built-in text.
  */
-export const systemEmailTriggers = ["waitlist_joined", "waitlist_offer", "waitlist_registered", "bus_seat_freed", "bus_captain_notice", "booking_cancelled"] as const;
+export const systemEmailTriggers = ["waitlist_joined", "waitlist_offer", "waitlist_registered", "bus_seat_freed", "bus_captain_notice", "booking_cancelled", "bus_captain_link", "bus_return_time"] as const;
 export type SystemEmailTrigger = (typeof systemEmailTriggers)[number];
 
 export const emailTriggers = ["on_registration", "manual", ...systemEmailTriggers] as const;

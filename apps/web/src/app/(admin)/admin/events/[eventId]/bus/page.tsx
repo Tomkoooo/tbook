@@ -11,7 +11,7 @@ import { requireAdminPage } from "@/lib/admin-page";
 import { hasPermissionOrFallback } from "@/lib/permission-fallbacks";
 import { eventPath } from "@/lib/event-routes";
 import { requireEvent, requireEventModule } from "@/lib/require-module";
-import { BusRouteDialog, BusRouteRowActions, RecountSeatsButton, RouteRequestButton } from "./bus-controls";
+import { BusRouteDialog, BusRouteRowActions, RecountSeatsButton, RouteRequestButton, SendAllCaptainLinksButton } from "./bus-controls";
 import { BusWaitlistTable } from "./bus-waitlist-table";
 
 export const dynamic = "force-dynamic";
@@ -66,7 +66,14 @@ export default async function BusPage({ params }: { params: Promise<{ eventId: s
       <SectionCard
         title={`${event.name} — ${routes.length} buses`}
         description={`${totals.taken} of ${totals.seats} seats taken · ${waitlist.length} on the bus waitlist. Bulk-add buses from a spreadsheet on the Data page.`}
-        actions={canManage ? <RecountSeatsButton eventId={eventId} /> : undefined}
+        actions={
+          canManage ? (
+            <div className="flex flex-wrap items-start justify-end gap-2">
+              <SendAllCaptainLinksButton eventId={eventId} count={routes.filter((route) => route.active && route.captainEmail?.trim()).length} />
+              <RecountSeatsButton eventId={eventId} />
+            </div>
+          ) : undefined
+        }
         flush
       >
         {routes.length === 0 ? (
@@ -79,6 +86,7 @@ export default async function BusPage({ params }: { params: Promise<{ eventId: s
                 <TableHead>Pickup</TableHead>
                 <TableHead className="text-right">Seats</TableHead>
                 <TableHead>Captain</TableHead>
+                <TableHead>Return</TableHead>
                 <TableHead className="text-right">Outbound</TableHead>
                 <TableHead className="text-right">Return</TableHead>
                 <TableHead>
@@ -130,7 +138,19 @@ export default async function BusPage({ params }: { params: Promise<{ eventId: s
                         {route.captainPhone}
                         {route.captainTokenHash ? ` · link …${route.captainTokenHint}` : " · no link"}
                       </div>
+                      {route.captainEmail ? <div className="text-muted-foreground text-xs">{route.captainEmail}</div> : null}
+                      {route.captainDemoTokenHash ? <div className="text-muted-foreground text-xs">demo link …{route.captainDemoTokenHint}</div> : null}
                       {captainPending[index] ? <div className="text-xs text-warning">{captainPending[index]} not told yet</div> : null}
+                    </TableCell>
+                    <TableCell>
+                      {route.returnTime ? (
+                        <span className="font-medium tabular-nums">{route.returnTime}</span>
+                      ) : (
+                        <Badge variant="warning">not chosen</Badge>
+                      )}
+                      {list.some((p) => p.returnMode === "own") ? (
+                        <div className="text-muted-foreground text-xs">{list.filter((p) => p.returnMode === "own").length} on their own</div>
+                      ) : null}
                     </TableCell>
                     <TableCell className="text-right tabular-nums">
                       {out.boarded}/{out.booked}
@@ -143,6 +163,7 @@ export default async function BusPage({ params }: { params: Promise<{ eventId: s
                         <BusRouteRowActions
                           eventId={eventId}
                           hasLink={Boolean(route.captainTokenHash)}
+                          returnTime={route.returnTime ?? ""}
                           captainNoticePending={captainPending[index] ?? null}
                           route={{
                             id: routeId,
@@ -154,6 +175,7 @@ export default async function BusPage({ params }: { params: Promise<{ eventId: s
                             capacity: route.capacity,
                             captainName: route.captainName,
                             captainPhone: route.captainPhone,
+                            captainEmail: route.captainEmail ?? "",
                             notes: route.notes,
                             active: route.active,
                             sortOrder: route.sortOrder,

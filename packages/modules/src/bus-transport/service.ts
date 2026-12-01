@@ -7,7 +7,7 @@ import { isFieldVisible } from "@tbook/domain";
 import type { AttendeeFieldDef, AttendeeFieldValue, BookingAttendee } from "@tbook/schemas";
 import type { DynamicChoice, RegistrationExportExtras } from "@tbook/services";
 import { ACTIVE_BOOKING_STATUSES, toEventAttendees, type EventAttendee } from "../shared/attendees";
-import { BusBoardingModel, BusRouteModel, type BoardingStatus, type BusLeg, type BusStop, type IBusRoute } from "./model";
+import { BusBoardingModel, BusReturnModeModel, BusRouteModel, type BoardingStatus, type BusLeg, type BusStop, type IBusRoute, type ReturnMode } from "./model";
 import { busWaitlistDemand, listBusWaitlist, notifyBusWaitlist, seatsFreed, type BusWaitlistRow } from "./waitlist";
 
 /** The `choicesSource` that turns a select field into "pick your bus". */
@@ -185,6 +185,8 @@ export interface BusRouteInput {
   capacity: number;
   captainName?: string;
   captainPhone?: string;
+  /** Omitted = keep the stored address (imports without the column). */
+  captainEmail?: string;
   notes?: string;
   active?: boolean;
   sortOrder?: number;
@@ -200,6 +202,12 @@ export async function getRouteForOrg(organizationId: string, routeId: string): P
   const route = Types.ObjectId.isValid(routeId) ? await BusRouteModel.findById(routeId).exec() : null;
   if (!route || String(route.organizationId) !== organizationId) throw ActionError.notFound("Bus not found");
   return route;
+}
+
+function cleanEmail(raw: string): string {
+  const email = raw.trim();
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw ActionError.validation(`"${email}" is not a valid e-mail address.`);
+  return email;
 }
 
 function cleanInput(input: BusRouteInput) {
@@ -223,6 +231,7 @@ function cleanInput(input: BusRouteInput) {
     capacity: input.capacity,
     captainName: input.captainName?.trim() ?? "",
     captainPhone: input.captainPhone?.trim() ?? "",
+    ...(input.captainEmail !== undefined ? { captainEmail: cleanEmail(input.captainEmail) } : {}),
     notes: input.notes?.trim() ?? "",
     active: input.active ?? true,
     sortOrder: input.sortOrder ?? 0,
@@ -407,6 +416,8 @@ export interface Passenger {
   stopDeparture: string;
   outbound: BoardingStatus | null;
   return: BoardingStatus | null;
+  /** Going home on this bus ("bus") or on their own ("own"), as the captain marked it; null = not marked. */
+  returnMode: ReturnMode | null;
 }
 
 function phoneOf(row: EventAttendee): string {
@@ -464,6 +475,7 @@ export async function listPassengers(route: IBusRoute): Promise<Passenger[]> {
   const rows = await routeAttendees(route);
   const boardings = await BusBoardingModel.find({ routeId: route._id }).lean().exec();
   const status = new Map(boardings.map((b) => [`${b.attendeeKey}\u0000${b.leg}`, b.status as BoardingStatus]));
+  const modes = new Map((await BusReturnModeModel.find({ routeId: route._id }).lean().exec()).map((m) => [m.attendeeKey, (m.mode ?? null) as ReturnMode | null]));
   return rows
     .map((row) => ({
       attendeeKey: row.attendeeKey,
@@ -480,6 +492,7 @@ export async function listPassengers(route: IBusRoute): Promise<Passenger[]> {
       stopDeparture: formatTime(row.stop.departureAt),
       outbound: status.get(`${row.attendeeKey}\u0000outbound`) ?? null,
       return: status.get(`${row.attendeeKey}\u0000return`) ?? null,
+      returnMode: modes.get(row.attendeeKey) ?? null,
     }))
     .sort((a, b) => (a.stopIndex ?? -1) - (b.stopIndex ?? -1) || a.name.localeCompare(b.name, "hu"));
 }
@@ -517,7 +530,9 @@ export interface LegCounts {
   missing: number;
 }
 
-export function legCounts(passengers: Passenger[], leg: BusLeg): LegCounts {
+export function legCounts(all: Passenger[], leg: BusLeg): LegCounts {
+  // Who goes home on their own isn't expected on the return bus.
+  const passengers = leg === "return" ? all.filter((p) => p.returnMode !== "own") : all;
   const boarded = passengers.filter((p) => p[leg] === "boarded").length;
   const notBoarded = passengers.filter((p) => p[leg] === "not_boarded").length;
   return { booked: passengers.length, boarded, notBoarded, missing: passengers.length - boarded - notBoarded };
@@ -575,6 +590,41 @@ export async function rotateCaptainToken(organizationId: string, routeId: string
 export async function revokeCaptainToken(organizationId: string, routeId: string): Promise<void> {
   await getRouteForOrg(organizationId, routeId);
   await BusRouteModel.updateOne({ _id: routeId }, { captainTokenHash: null, captainTokenHint: "" }).exec();
+}
+
+/** Creates (or replaces) a route's demo link: the captain page that saves nothing. The plain token is returned once. */
+export async function rotateCaptainDemoToken(organizationId: string, routeId: string): Promise<string> {
+  await getRouteForOrg(organizationId, routeId);
+  const token = randomBytes(24).toString("base64url");
+  await BusRouteModel.updateOne({ _id: routeId }, { captainDemoTokenHash: hashToken(token), captainDemoTokenHint: token.slice(-4) }).exec();
+  return token;
+}
+
+/**
+ * Resolves a captain page token: the captain's own link, or a demo link
+ * (`demo: true`: nothing may be saved). Null for an unknown or revoked one.
+ */
+export async function findRouteByCaptainPageToken(token: string): Promise<{ route: IBusRoute; demo: boolean } | null> {
+  if (!token || token.length < 20) return null;
+  const hash = hashToken(token);
+  const own = await BusRouteModel.findOne({ captainTokenHash: hash }).exec();
+  if (own) return { route: own, demo: false };
+  const demo = await BusRouteModel.findOne({ captainDemoTokenHash: hash }).exec();
+  return demo ? { route: demo, demo: true } : null;
+}
+
+/**
+ * Marks how a passenger goes home (null clears it; the row is kept). The
+ * passenger must be booked on this route.
+ */
+export async function setReturnMode(route: IBusRoute, attendeeKey: string, mode: ReturnMode | null, markedBy: string): Promise<void> {
+  const passenger = (await listPassengers(route)).find((p) => p.attendeeKey === attendeeKey);
+  if (!passenger) throw ActionError.notFound("This guest isn't booked on this bus.");
+  await BusReturnModeModel.updateOne(
+    { eventId: route.eventId, attendeeKey },
+    { $set: { organizationId: route.organizationId, routeId: route._id, bookingId: new Types.ObjectId(passenger.bookingId), mode, markedBy, markedAt: new Date() } },
+    { upsert: true },
+  ).exec();
 }
 
 /** Resolves a captain link to its route; null for an unknown or revoked token. */

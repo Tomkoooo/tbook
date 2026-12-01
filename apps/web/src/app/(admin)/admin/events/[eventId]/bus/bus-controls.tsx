@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useState, useTransition } from "react";
-import { Copy, Link2, Mail, MoreHorizontal, Pencil, Plus, RefreshCw, Trash2, Unlink, X } from "lucide-react";
+import { Clock, Copy, Eye, Link2, Mail, MoreHorizontal, Pencil, Plus, RefreshCw, Send, Trash2, Unlink, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -13,7 +13,11 @@ import {
   deleteBusRouteAction,
   recountBusSeatsAction,
   revokeCaptainLinkAction,
+  rotateCaptainDemoLinkAction,
   rotateCaptainLinkAction,
+  sendAllCaptainLinksAction,
+  sendCaptainLinkAction,
+  sendReturnTimeNoticeAction,
   saveBusRouteAction,
   sendBusRouteRequestsAction,
   sendCaptainNoticeAction,
@@ -30,6 +34,7 @@ export interface BusRouteFormValues {
   capacity: number;
   captainName: string;
   captainPhone: string;
+  captainEmail: string;
   notes: string;
   active: boolean;
   sortOrder: number;
@@ -89,6 +94,28 @@ export function RouteRequestButton({ eventId, count }: { eventId: string; count:
         }}
       >
         <Mail /> Ask for a route ({count})
+      </Button>
+      {result ? <ResultNotice result={result} /> : null}
+    </div>
+  );
+}
+
+/** E-mails every active bus's captain (with an e-mail address) a new link. */
+export function SendAllCaptainLinksButton({ eventId, count }: { eventId: string; count: number }) {
+  const [result, setResult] = useState<BusActionResult | null>(null);
+  const [pending, startTransition] = useTransition();
+  return (
+    <div className="grid justify-items-end gap-2">
+      <Button
+        variant="outline"
+        size="sm"
+        disabled={pending || count === 0}
+        onClick={() => {
+          if (!window.confirm(`E-mail the captain link to ${count} captain${count === 1 ? "" : "s"}? Each bus gets a new link; earlier captain links stop working.`)) return;
+          startTransition(async () => setResult(await sendAllCaptainLinksAction(eventId)));
+        }}
+      >
+        <Send /> E-mail captain links ({count})
       </Button>
       {result ? <ResultNotice result={result} /> : null}
     </div>
@@ -174,6 +201,9 @@ export function BusRouteDialog({
               <Input id="bus-captain-phone" name="captainPhone" type="tel" defaultValue={route?.captainPhone} />
             </FormField>
           </div>
+          <FormField label="Captain's e-mail" htmlFor="bus-captain-email" hint="The captain's link goes here (Buses page → E-mail captain link).">
+            <Input id="bus-captain-email" name="captainEmail" type="email" defaultValue={route?.captainEmail} />
+          </FormField>
           <FormField label="Internal notes" htmlFor="bus-notes">
             <Textarea id="bus-notes" name="notes" rows={2} defaultValue={route?.notes} />
           </FormField>
@@ -200,10 +230,13 @@ export function BusRouteRowActions({
   route,
   hasLink,
   captainNoticePending,
+  returnTime,
 }: {
   eventId: string;
   route: BusRouteFormValues;
   hasLink: boolean;
+  /** The return departure chosen ("" = not yet). */
+  returnTime: string;
   /** Passengers of this bus without its current captain's details (null: the bus has no captain name/phone). */
   captainNoticePending: number | null;
 }) {
@@ -228,6 +261,27 @@ export function BusRouteRowActions({
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => run(() => rotateCaptainLinkAction(route.id))}>
             <Link2 /> {hasLink ? "New captain link" : "Create captain link"}
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            disabled={!route.captainEmail}
+            onSelect={() => {
+              if (!window.confirm(`E-mail a new captain link to ${route.captainEmail}? Any earlier link of bus ${route.code} stops working.`)) return;
+              run(() => sendCaptainLinkAction(route.id));
+            }}
+          >
+            <Send /> E-mail captain link{route.captainEmail ? "" : " (no e-mail yet)"}
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => run(() => rotateCaptainDemoLinkAction(route.id))}>
+            <Eye /> Demo link (saves nothing)
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            disabled={!returnTime}
+            onSelect={() => {
+              if (!window.confirm(`E-mail the return time (${returnTime}) to the passengers of bus ${route.code} who haven't been told it yet?`)) return;
+              run(() => sendReturnTimeNoticeAction(route.id));
+            }}
+          >
+            <Clock /> Send return time to passengers{returnTime ? "" : " (not chosen yet)"}
           </DropdownMenuItem>
           {hasLink ? (
             <DropdownMenuItem onSelect={() => run(() => revokeCaptainLinkAction(route.id))}>
@@ -310,7 +364,12 @@ export function BusRouteRowActions({
           </DialogHeader>
           {result?.captainUrl ? (
             <div className="grid gap-3 text-left">
-              <Notice tone="warning">Copy the link now — it isn’t shown again. Send it to {route.captainName || "the captain"}; it opens this bus’s passenger list only.</Notice>
+              <Notice tone="warning">
+                Copy the link now — it isn’t shown again.{" "}
+                {result.message?.startsWith("Demo")
+                  ? "It opens this bus’s captain page for viewing: real names, but nothing is saved."
+                  : `Send it to ${route.captainName || "the captain"}; it opens this bus’s passenger list only.`}
+              </Notice>
               <div className="flex items-center gap-2">
                 <code className="bg-muted min-w-0 flex-1 rounded px-2 py-1 font-mono text-xs break-all">{result.captainUrl}</code>
                 <Button type="button" size="icon-sm" variant="outline" aria-label="Copy captain link" onClick={() => navigator.clipboard.writeText(result.captainUrl!)}>

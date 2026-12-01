@@ -15,7 +15,7 @@ export interface SystemEmailInfo {
   /** The module that sends it (the row is shown only while it is on for the event). */
   moduleKey: string;
   /** Who gets it: the waitlist entry's contact, or each affected attendee of a booking. */
-  recipient: "waitlist_contact" | "attendee";
+  recipient: "waitlist_contact" | "attendee" | "captain";
   /** Placeholders on top of the general ones. */
   extra: PlaceholderInfo[];
   /** Registration answers and module values ({{field.*}}, {{bus.*}}) are available. */
@@ -91,6 +91,33 @@ export const SYSTEM_EMAILS: SystemEmailInfo[] = [
     label: "Registration cancelled",
     when: "A guest's registration was cancelled — by the guest on the website or by an organizer. One per cancelled guest.",
     moduleKey: "guest-portal",
+    recipient: "attendee",
+    extra: [],
+    answers: true,
+    qr: false,
+  },
+  {
+    trigger: "bus_captain_link",
+    label: "Bus: captain's link",
+    when: "Sent from the Buses page (“Email captain link”, per bus or to all buses) to the captain's e-mail address set on the bus. It creates a new captain link (any earlier one stops working). Must contain {{link}}.",
+    moduleKey: "bus-transport",
+    recipient: "captain",
+    extra: [
+      { key: "link", label: "The captain's link (passenger list, boarding, return time)", sample: "https://tbook.example.hu/captain/abc123" },
+      { key: "bus.code", label: "Bus: identifier", sample: "B03" },
+      { key: "bus.routeName", label: "Bus: route name", sample: "Szeged" },
+      { key: "bus.departure", label: "Bus: departure (first stop)", sample: "2026. december 4. 15:30" },
+      { key: "passengerCount", label: "Passengers booked on the bus", sample: "48" },
+      { key: "returnTimeOptions", label: "Return times the captain can choose", sample: "23:00, 23:30, 00:00, 00:30, 01:00, 01:30, 02:00" },
+    ],
+    answers: false,
+    qr: false,
+  },
+  {
+    trigger: "bus_return_time",
+    label: "Bus: return time",
+    when: "When the captain picks or changes the bus's return time (captain page) or an organizer sends it from the bus page: to the passengers of that bus who haven't been told this time yet. Goes out 3 minutes after the last change, so quick corrections send one email. {{bus.returnTime}} gives the time. Created switched off; nothing goes out until you switch it on.",
+    moduleKey: "bus-transport",
     recipient: "attendee",
     extra: [],
     answers: true,

@@ -220,7 +220,7 @@ describe("v1: two bus states (no buses yet / bus booking open)", () => {
     const { event } = await readEvent();
     const bus = event.attendeeFieldSchema.find((f: { key: string }) => f.key === "busz");
     expect(bus.required).toBe(true);
-    expect(bus.choices.map((c: { value: string }) => c.value)).toEqual([busB, busA, "waitlist"]); // by city
+    expect(bus.choices.map((c: { value: string }) => c.value)).toEqual([busB, busA, `waitlist:${busB}`, `waitlist:${busA}`, "waitlist"]); // by city
     expect((await book([guest("2003", { transzfer: "igen" })])).status).toBe(400);
     expect((await book([guest("2003", { transzfer: "igen", busz: busB })])).body.status).toBe("confirmed");
     expect(subjectsTo("2003@example.com")).toEqual(["Visszaigazolás", "Buszod"]);

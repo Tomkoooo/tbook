@@ -3,8 +3,10 @@ import type { Metadata } from "next";
 import { BUS_TRANSPORT, busTransport } from "@tbook/modules";
 import { eventRepository } from "@tbook/db";
 import { resolveModules } from "@tbook/services";
+import { Notice } from "@/components/notice";
 import { PassengerList } from "@/components/bus/passenger-list";
-import { captainSetBoardingAction } from "./actions";
+import { ReturnTimePicker } from "@/components/bus/return-time-picker";
+import { captainSetBoardingAction, captainSetReturnModeAction, captainSetReturnTimeAction } from "./actions";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Buszkapitány", robots: { index: false, follow: false } };
@@ -12,10 +14,13 @@ export const metadata: Metadata = { title: "Buszkapitány", robots: { index: fal
 /**
  * Bus captain's page, opened from the link the organizer sends. No login:
  * the unguessable link is the access, and it shows this one bus only.
+ * A demo link shows the same page, but nothing is saved.
  */
 export default async function CaptainPage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
-  const route = await busTransport.findRouteByCaptainToken(token);
+  const found = await busTransport.findRouteByCaptainPageToken(token);
+  const route = found?.route ?? null;
+  const demo = Boolean(found?.demo);
   const event = route ? await eventRepository.findById(String(route.eventId)) : null;
   const enabled = event ? (await resolveModules({ event })).isOn(BUS_TRANSPORT) : false;
 
@@ -31,10 +36,21 @@ export default async function CaptainPage({ params }: { params: Promise<{ token:
   }
 
   const passengers = await busTransport.listPassengers(route);
+  const options = await busTransport.returnTimeOptionsForEvent(String(route.eventId));
 
   async function setBoarding(attendeeKey: string, leg: "outbound" | "return", status: "boarded" | "not_boarded" | null) {
     "use server";
     return captainSetBoardingAction(token, attendeeKey, leg, status);
+  }
+
+  async function setReturnMode(attendeeKey: string, mode: "bus" | "own" | null) {
+    "use server";
+    return captainSetReturnModeAction(token, attendeeKey, mode);
+  }
+
+  async function setReturnTime(time: string | null) {
+    "use server";
+    return captainSetReturnTimeAction(token, time);
   }
 
   return (
@@ -48,14 +64,22 @@ export default async function CaptainPage({ params }: { params: Promise<{ token:
           {route.stops?.length
             ? busTransport.routeStops(route).map((stop) => busTransport.stopShortLabel(stop)).join(" · ")
             : [route.pickupPoint, busTransport.formatDeparture(route.departureAt)].filter(Boolean).join(" · ")}
-          {route.returnInfo ? ` · vissza: ${route.returnInfo}` : ""}
+          {route.returnInfo && !route.returnTime ? ` · vissza: ${route.returnInfo}` : ""}
         </p>
       </header>
+      {demo ? (
+        <Notice tone="info" title="Bemutató">
+          Így látja a buszkapitány a felületet. Itt bármit kipróbálhatsz: a jelölések nem mentődnek, és frissítéskor eltűnnek.
+        </Notice>
+      ) : null}
+      <ReturnTimePicker options={options} value={route.returnTime ?? ""} onSet={setReturnTime} demo={demo} />
       <PassengerList
         lang="hu"
         refreshSeconds={20}
-        passengers={passengers.map((p) => ({ attendeeKey: p.attendeeKey, name: p.name, registrationNumber: p.registrationNumber, phone: p.phone, stop: route.stops?.length ? p.stop : "", outbound: p.outbound, return: p.return }))}
+        passengers={passengers.map((p) => ({ attendeeKey: p.attendeeKey, name: p.name, registrationNumber: p.registrationNumber, phone: p.phone, stop: route.stops?.length ? p.stop : "", outbound: p.outbound, return: p.return, returnMode: p.returnMode }))}
         onSet={setBoarding}
+        onSetReturnMode={setReturnMode}
+        demo={demo}
       />
     </main>
   );

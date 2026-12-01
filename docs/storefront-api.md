@@ -216,7 +216,7 @@ Rate-limited per client. The lookup returns `{ guest }`:
 
 - `registrationNumber`, `name`, `fields` (answers; email and phone are masked — unless the event's guest-portal module setting `showContactUnmasked` is `"yes"`: then they come in full and their `form[]` entries have `masked: false`);
 - `form`: every question with live options and `editable` (identifying questions and the module's locked questions are never editable; nothing is editable once the event has started);
-- `bus`: `{ code, city, pickupPoint, departureAt, departure, routeName, stopIndex, returnInfo, captainName, captainPhone }` (city / pickup / departure = the guest's stop on a multi-stop bus), or `null`;
+- `bus`: `{ code, city, pickupPoint, departureAt, departure, routeName, stopIndex, returnInfo, captainName, captainPhone, returnTime }` (`returnTime`: the return departure the bus captain chose, e.g. "00:30", "" until chosen; city / pickup / departure = the guest's stop on a multi-stop bus), or `null`;
 - `transferRules`: the bus module's rules text (e.g. the 15-minute wait rule);
 - `busWaitlist`: `{ position }` (1 = next) when the guest asked to be notified about a bus seat, otherwise `null`;
 - `canEdit`, `canCancel`;

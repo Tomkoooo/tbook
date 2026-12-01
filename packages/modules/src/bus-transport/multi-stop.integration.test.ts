@@ -115,7 +115,7 @@ describe("multi-stop buses and the captain's details", () => {
 
   it("offers one choice per stop; the stops share the bus's seats and fill up together", async () => {
     const before = await choices();
-    expect(before.map((c) => c.value)).toEqual([`${multi}~0`, `${multi}~1`, `${multi}~2`, single, "waitlist"]);
+    expect(before.map((c) => c.value)).toEqual([`${multi}~0`, `${multi}~1`, `${multi}~2`, single, `waitlist:${multi}`, `waitlist:${single}`, "waitlist"]);
     const gyor = before[1]!;
     expect(gyor.label).toBe("Győr – Puskás Tivadar utca 37., indulás 15:00 (Szombathely–Győr–Tatabánya, B01)");
     expect(gyor.meta).toMatchObject({

@@ -55,6 +55,12 @@ export function registerBusTransportModule(): void {
     scopes: ["org", "group", "event"],
     configFields: [
       {
+        key: "returnTimeOptions",
+        label: "Return times the captain can choose",
+        type: "text",
+        hint: "Comma-separated, e.g. 23:00, 23:30, 00:00. Empty = 23:00, 23:30, 00:00, 00:30, 01:00, 01:30, 02:00. The captain picks one on their page; guests see it as {{bus.returnTime}}.",
+      },
+      {
         key: "transferRules",
         label: "Transfer rules (shown to guests)",
         type: "text",
@@ -182,6 +188,7 @@ export function registerBusTransportModule(): void {
       { key: "bus.routeName", label: "Bus: route name (e.g. Szombathely–Győr–Tatabánya)", sample: "Szeged" },
       { key: "bus.departure", label: "Bus: departure date and time (the guest's stop)", sample: "2026. december 4. 15:30" },
       { key: "bus.returnInfo", label: "Bus: return trip", sample: "00:00–02:00 között, a csoport igényeihez igazodva" },
+      { key: "bus.returnTime", label: "Bus: return departure the captain chose (empty until chosen)", sample: "00:30" },
       { key: "bus.captainName", label: "Bus: captain's name", sample: "Kapitány Kázmér" },
       { key: "bus.captainPhone", label: "Bus: captain's phone", sample: "+36 30 123 4567" },
       {
@@ -208,6 +215,7 @@ export function registerBusTransportModule(): void {
           "bus.routeName": "",
           "bus.departure": "",
           "bus.returnInfo": "",
+          "bus.returnTime": "",
           "bus.captainName": "",
           "bus.captainPhone": "",
           "bus.captainInfo": "",
@@ -222,6 +230,7 @@ export function registerBusTransportModule(): void {
         "bus.routeName": route.city,
         "bus.departure": formatDeparture(bus!.stop.departureAt),
         "bus.returnInfo": route.returnInfo,
+        "bus.returnTime": route.returnTime ?? "",
         "bus.captainName": route.captainName,
         "bus.captainPhone": route.captainPhone,
         "bus.captainInfo": captainInfo(route),
@@ -244,6 +253,7 @@ export function registerBusTransportModule(): void {
       { key: "capacity", label: "Seats", required: true },
       { key: "captainName", label: "Captain's name" },
       { key: "captainPhone", label: "Captain's phone" },
+      { key: "captainEmail", label: "Captain's e-mail (for the captain link)" },
       { key: "returnInfo", label: "Return trip note" },
     ],
     async apply(ctx, rows) {
@@ -257,6 +267,7 @@ export function registerBusTransportModule(): void {
         capacity: Number.parseInt(String(row.capacity ?? "").replace(/\D+/g, ""), 10),
         captainName: row.captainName,
         captainPhone: row.captainPhone,
+        captainEmail: row.captainEmail,
         returnInfo: row.returnInfo,
       }));
       const valid = parsed.filter((row) => row.code.trim() && row.city.trim());

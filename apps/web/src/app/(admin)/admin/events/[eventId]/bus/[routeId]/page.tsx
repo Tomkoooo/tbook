@@ -10,8 +10,9 @@ import { requireAdminPage } from "@/lib/admin-page";
 import { hasPermissionOrFallback } from "@/lib/permission-fallbacks";
 import { eventPath, eventPathWith } from "@/lib/event-routes";
 import { requireEvent, requireEventModule } from "@/lib/require-module";
-import { setBoardingAdminAction } from "@/app/(admin)/admin/bus-actions";
+import { setBoardingAdminAction, setReturnModeAdminAction, setReturnTimeAdminAction } from "@/app/(admin)/admin/bus-actions";
 import { PassengerList } from "@/components/bus/passenger-list";
+import { ReturnTimePicker } from "@/components/bus/return-time-picker";
 
 export const dynamic = "force-dynamic";
 
@@ -28,10 +29,21 @@ export default async function BusRoutePage({ params }: { params: Promise<{ event
   });
   if (!route || String(route.eventId) !== eventId) notFound();
   const passengers = await busTransport.listPassengers(route);
+  const options = await busTransport.returnTimeOptionsForEvent(eventId);
 
   async function setBoarding(attendeeKey: string, leg: "outbound" | "return", status: "boarded" | "not_boarded" | null) {
     "use server";
     return setBoardingAdminAction(routeId, attendeeKey, leg, status);
+  }
+
+  async function setReturnMode(attendeeKey: string, mode: "bus" | "own" | null) {
+    "use server";
+    return setReturnModeAdminAction(routeId, attendeeKey, mode);
+  }
+
+  async function setReturnTime(time: string | null) {
+    "use server";
+    return setReturnTimeAdminAction(routeId, time);
   }
 
   return (
@@ -52,10 +64,12 @@ export default async function BusRoutePage({ params }: { params: Promise<{ event
           ) : undefined
         }
       />
+      <ReturnTimePicker options={options} value={route.returnTime ?? ""} onSet={setReturnTime} lang="en" allowClear />
       <SectionCard title={`Passengers (${passengers.length} / ${route.capacity})`}>
         <PassengerList
-          passengers={passengers.map((p) => ({ attendeeKey: p.attendeeKey, name: p.name, registrationNumber: p.registrationNumber, phone: p.phone, stop: route.stops?.length ? p.stop : "", outbound: p.outbound, return: p.return }))}
+          passengers={passengers.map((p) => ({ attendeeKey: p.attendeeKey, name: p.name, registrationNumber: p.registrationNumber, phone: p.phone, stop: route.stops?.length ? p.stop : "", outbound: p.outbound, return: p.return, returnMode: p.returnMode }))}
           onSet={setBoarding}
+          onSetReturnMode={setReturnMode}
           refreshSeconds={30}
         />
       </SectionCard>

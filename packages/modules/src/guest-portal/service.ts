@@ -155,6 +155,8 @@ export interface GuestView {
     returnInfo: string;
     captainName: string;
     captainPhone: string;
+    /** Added: the return departure the captain chose ("00:30"), "" until chosen. */
+    returnTime: string;
   } | null;
   /** Added: on the bus waitlist ("értesítést kérek"): 1 = next in line; null otherwise. */
   busWaitlist: { position: number } | null;
@@ -215,6 +217,7 @@ export async function guestView(found: Found): Promise<GuestView> {
             returnInfo: route.returnInfo,
             captainName: route.captainName,
             captainPhone: route.captainPhone,
+            returnTime: route.returnTime ?? "",
           }
         : null,
     busWaitlist: waitPosition != null ? { position: waitPosition } : null,
