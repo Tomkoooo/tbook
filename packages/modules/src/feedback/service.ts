@@ -16,12 +16,32 @@ import {
   type SurveyAnswer,
   type SurveyMatrixRow,
   type SurveyQuestion,
+  type SurveyShowIf,
 } from "./model";
 
 export const FEEDBACK = "feedback";
 /** The default rating scale (1..5); a rating question can set its own `scaleMax` (2..SCALE_MAX_LIMIT). */
 export const RATING_MAX = 5;
 export const SCALE_MAX_LIMIT = 10;
+export const PAGE_LIMIT = 10;
+
+/**
+ * The questions shown for the answers given so far: a question with `showIf`
+ * is shown when the question it points at is itself shown and its answer
+ * equals `showIf.equals`. Used by the form and by the server (hidden ones are
+ * never required and their answers are dropped).
+ */
+export function visibleQuestions<Q extends { id: string; showIf?: SurveyShowIf | null }>(questions: Q[], answers: Record<string, unknown>): Q[] {
+  const shown = new Set<string>();
+  const out: Q[] = [];
+  for (const question of questions) {
+    const rule = question.showIf;
+    if (rule && !(shown.has(rule.questionId) && answers[rule.questionId] === rule.equals)) continue;
+    shown.add(question.id);
+    out.push(question);
+  }
+  return out;
+}
 
 /** A question's rating scale top (old questions have none: RATING_MAX). */
 export function scaleMaxOf(question: Pick<SurveyQuestion, "scaleMax">): number {
@@ -58,6 +78,8 @@ export interface SurveyInput {
     scaleMax?: number;
     minLabel?: string;
     maxLabel?: string;
+    page?: number;
+    showIf?: { questionId?: string; equals?: string } | null;
   }>;
 }
 
@@ -81,7 +103,17 @@ function cleanRows(raw: NonNullable<SurveyInput["questions"][number]["rows"]>, p
 
 export function cleanQuestions(raw: SurveyInput["questions"], kind: "survey" | "kiosk", previous: SurveyQuestion[] = []): SurveyQuestion[] {
   const out: SurveyQuestion[] = [];
-  for (const question of raw.slice(0, 30)) {
+  const pageOf = (value: unknown) => {
+    const n = Number(value);
+    return Number.isInteger(n) && n >= 1 && n <= PAGE_LIMIT ? n : 1;
+  };
+  // Pages run in order: a stable sort keeps the questions of one page in the order they were given.
+  const ordered = raw
+    .slice(0, 40)
+    .map((question, index) => ({ question, index }))
+    .sort((a, b) => pageOf(a.question.page) - pageOf(b.question.page) || a.index - b.index)
+    .map((item) => item.question);
+  for (const question of ordered.slice(0, 30)) {
     const label = String(question.label ?? "").trim().slice(0, 300);
     if (!label) continue;
     const type = (questionTypes as readonly string[]).includes(question.type) ? (question.type as QuestionType) : "rating";
@@ -99,7 +131,28 @@ export function cleanQuestions(raw: SurveyInput["questions"], kind: "survey" | "
       if (!Number.isInteger(scaleMax) || scaleMax < 2 || scaleMax > SCALE_MAX_LIMIT) throw ActionError.validation(`“${label}”: the scale goes from 1 to 2–${SCALE_MAX_LIMIT}.`);
     }
     const endLabel = (value: unknown) => (type === "rating" ? String(value ?? "").trim().slice(0, 60) : "");
-    out.push({ id, type, label, required: Boolean(question.required), choices, rows, scaleMax, minLabel: endLabel(question.minLabel), maxLabel: endLabel(question.maxLabel) });
+    let showIf: SurveyShowIf | null = null;
+    const ruleId = question.showIf?.questionId;
+    if (ruleId) {
+      const target = out.find((q) => q.id === ruleId);
+      const equals = String(question.showIf?.equals ?? "");
+      if (!target || target.type !== "choice") throw ActionError.validation(`“${label}”: the condition must point at an earlier choice question (same or earlier page).`);
+      if (!target.choices.includes(equals)) throw ActionError.validation(`“${label}”: the condition's answer “${equals}” is not an option of “${target.label}”.`);
+      showIf = { questionId: target.id, equals };
+    }
+    out.push({
+      id,
+      type,
+      label,
+      required: Boolean(question.required),
+      choices,
+      rows,
+      scaleMax,
+      minLabel: endLabel(question.minLabel),
+      maxLabel: endLabel(question.maxLabel),
+      page: pageOf(question.page),
+      showIf,
+    });
   }
   if (out.length === 0) throw ActionError.validation("Add at least one question.");
   return out;
@@ -226,6 +279,8 @@ export function publicQuestion(q: SurveyQuestion): SurveyQuestion {
     scaleMax: q.type === "rating" ? scaleMaxOf(q) : RATING_MAX,
     minLabel: q.minLabel ?? "",
     maxLabel: q.maxLabel ?? "",
+    page: q.page >= 1 ? q.page : 1,
+    showIf: q.showIf ? { questionId: q.showIf.questionId, equals: q.showIf.equals } : null,
   };
 }
 
@@ -271,7 +326,12 @@ export async function getKiosk(token: string): Promise<PublicSurvey | null> {
 
 function cleanAnswers(survey: ISurvey, raw: Record<string, unknown>): Record<string, SurveyAnswer> {
   const answers: Record<string, SurveyAnswer> = {};
+  // Walk the questions in order: whether one is shown depends on the (cleaned) answers before it.
+  const shown = new Set<string>();
   for (const question of survey.questions) {
+    const rule = question.showIf;
+    if (rule && !(shown.has(rule.questionId) && answers[rule.questionId] === rule.equals)) continue;
+    shown.add(question.id);
     const value = raw[question.id];
     if (question.type === "matrix") {
       const given = value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};

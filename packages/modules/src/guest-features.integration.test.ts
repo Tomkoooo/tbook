@@ -37,6 +37,7 @@ import {
   exportSurveyXlsx,
   getKiosk,
   getKioskForOrg,
+  getPublicSurvey,
   listOpenKiosks,
   personalFeedbackUrl,
   rotateKioskToken,
@@ -45,6 +46,7 @@ import {
   submitSurvey,
   surveyResults,
   updateSurvey,
+  visibleQuestions,
 } from "./feedback/service";
 import { cancelGuest, lookupGuest, updateGuest } from "./guest-portal/service";
 import { WaitlistEntryModel } from "./waitlist/model";
@@ -458,6 +460,46 @@ describe("guest features", () => {
     expect(sheet.getRow(2).getCell(3).value).toBe("Teljesen");
     expect(sheet.getRow(2).getCell(6).value).toBe(10);
     expect(book.getWorksheet("Összesítés")!.rowCount).toBeGreaterThan(12);
+  });
+
+  it("survey with pages and show-if conditions: hidden questions are not required and store nothing", async () => {
+    await register([guest("1001"), guest("1002"), guest("1003")]);
+    const matrix = { type: "matrix", label: "Értékeld", required: true, rows: ["Étel", "Ital"], choices: ["Teljesen", "Inkább nem"] };
+    const survey = await createSurvey(orgId, eventId, {
+      kind: "survey",
+      title: "Rendezvény utáni kérdőív",
+      questions: [
+        // Given out of page order on purpose: pages run in order, questions keep their order within a page.
+        { id: "qgalaaa1", type: "rating", label: "Összesen 1–10", required: true, scaleMax: 10, page: 2, showIf: { questionId: "qjottem1", equals: "Igen" } },
+        { id: "qjottem1", type: "choice", label: "Részt vettél?", required: true, choices: ["Igen", "Nem"], page: 1 },
+        { id: "qokaaaa1", type: "choice", label: "Miért nem?", required: true, choices: ["Közbejött valami", "Egyéb"], page: 1, showIf: { questionId: "qjottem1", equals: "Nem" } },
+        { id: "qmatrix1", ...matrix, page: 2, showIf: { questionId: "qjottem1", equals: "Igen" } },
+        { id: "qtextaa1", type: "text", label: "Javaslat", page: 2, showIf: { questionId: "qjottem1", equals: "Igen" } },
+      ],
+    });
+    expect(survey.questions.map((q) => [q.id, q.page])).toEqual([["qjottem1", 1], ["qokaaaa1", 1], ["qgalaaa1", 2], ["qmatrix1", 2], ["qtextaa1", 2]]);
+    const public_ = (await getPublicSurvey(String(survey._id)))!;
+    expect(public_.questions[1]).toMatchObject({ page: 1, showIf: { questionId: "qjottem1", equals: "Nem" } });
+    expect(visibleQuestions(public_.questions, {}).map((q) => q.id)).toEqual(["qjottem1"]);
+    expect(visibleQuestions(public_.questions, { qjottem1: "Nem" }).map((q) => q.id)).toEqual(["qjottem1", "qokaaaa1"]);
+
+    // "Nem": only the reason is required; answers to the hidden group are dropped.
+    await expect(submitSurvey(String(survey._id), { code: "1001", answers: { qjottem1: "Nem" } })).rejects.toThrow(/Miért nem/);
+    await submitSurvey(String(survey._id), { code: "1001", answers: { qjottem1: "Nem", qokaaaa1: "Egyéb", qgalaaa1: 9 } });
+    // "Igen": the group is required (every matrix row), the reason is ignored.
+    await expect(submitSurvey(String(survey._id), { code: "1002", answers: { qjottem1: "Igen", qgalaaa1: 8, qmatrix1: { [survey.questions[3]!.rows[0]!.id]: "Teljesen" } } })).rejects.toThrow(/minden sorra/);
+    const rows = survey.questions[3]!.rows.map((r) => r.id);
+    await submitSurvey(String(survey._id), { code: "1002", answers: { qjottem1: "Igen", qokaaaa1: "Egyéb", qgalaaa1: 8, qmatrix1: { [rows[0]!]: "Teljesen", [rows[1]!]: "Inkább nem" } } });
+
+    const stored = await SurveyResponseModel.find({ surveyId: survey._id }).sort({ createdAt: 1 }).lean();
+    expect(Object.keys(stored[0]!.answers).sort()).toEqual(["qjottem1", "qokaaaa1"]);
+    expect(Object.keys(stored[1]!.answers).sort()).toEqual(["qgalaaa1", "qjottem1", "qmatrix1"]);
+    expect((await surveyResults(orgId, String(survey._id))).questions.map((q) => q.answered)).toEqual([2, 1, 1, 1, 0]);
+
+    // A condition must point at an earlier choice question and one of its options.
+    const base = { kind: "survey" as const, title: "x" };
+    await expect(createSurvey(orgId, eventId, { ...base, questions: [{ id: "qaaaaaa1", type: "choice", label: "A", choices: ["a", "b"], showIf: { questionId: "qbbbbbb1", equals: "a" } }, { id: "qbbbbbb1", type: "choice", label: "B", choices: ["a", "b"] }] })).rejects.toThrow(/condition/);
+    await expect(createSurvey(orgId, eventId, { ...base, questions: [{ id: "qaaaaaa1", type: "choice", label: "A", choices: ["a", "b"] }, { type: "rating", label: "B", showIf: { questionId: "qaaaaaa1", equals: "zzz" } }] })).rejects.toThrow(/not an option/);
   });
 
   it("the form starts with the ID: answers come from the data list, editable, and a registered ID returns no data", async () => {

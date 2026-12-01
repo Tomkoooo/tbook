@@ -22,6 +22,19 @@ export interface SurveyQuestion {
   /** "rating" only: what the lowest / highest value means (e.g. "Egyáltalán nem" / "Teljesen"). */
   minLabel: string;
   maxLabel: string;
+  /** The form page the question is on (1-based); the guest moves through pages with Tovább / Vissza. */
+  page: number;
+  /**
+   * Shown only when the answer to an EARLIER "choice" question equals `equals`
+   * (a hidden question is not asked, not required and stores no answer).
+   * Give every question of a group the same condition to show/hide the group.
+   */
+  showIf: SurveyShowIf | null;
+}
+
+export interface SurveyShowIf {
+  questionId: string;
+  equals: string;
 }
 
 /** A stored answer: rating number, choice/text string, or for a matrix `{ rowId: column }`. */
@@ -65,6 +78,8 @@ const QuestionSchema = new Schema<SurveyQuestion>(
     scaleMax: { type: Number, default: 5 },
     minLabel: { type: String, default: "" },
     maxLabel: { type: String, default: "" },
+    page: { type: Number, default: 1 },
+    showIf: { type: new Schema({ questionId: { type: String, required: true }, equals: { type: String, required: true } }, { _id: false }), default: null },
   },
   { _id: false },
 );

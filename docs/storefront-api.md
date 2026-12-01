@@ -133,6 +133,8 @@ Survey question types (added fields are additive; old clients that only know `ra
 - `matrix`: `rows: [{ id, label }]`, each answered with one of `choices` (the columns). Answer `{ rowId: column }`; when `required`, every row.
 - `text`: free text (surveys only; a kiosk is tap-only).
 
+Pages and conditions (additive; every question has them): `page` (integer from 1; the form shows one page at a time) and `showIf: { questionId, equals } | null`. A question with `showIf` is asked only when the earlier `choice` question `questionId` was answered `equals` (and that question is itself shown). A hidden question is never required, and an answer sent for it is ignored. Clients that ignore both still work: they show every question, and the server accepts the shown ones.
+
 `GET /events/{eventId}` also returns these added fields:
 
 - `waitlistOpen`: the event is full and takes waitlist entries.

@@ -24,6 +24,10 @@ interface QuestionRow {
   scaleMax: string;
   minLabel: string;
   maxLabel: string;
+  page: string;
+  /** Id of the earlier choice question this one depends on ("" = always shown). */
+  showQuestion: string;
+  showEquals: string;
 }
 
 export interface SurveyEditorValue {
@@ -43,12 +47,33 @@ export interface SurveyEditorValue {
     scaleMax: number;
     minLabel: string;
     maxLabel: string;
+    page: number;
+    showIf: { questionId: string; equals: string } | null;
   }>;
 }
 
 const SCALE_OPTIONS = [2, 3, 4, 5, 6, 7, 8, 9, 10];
 
-const emptyRow = (required: boolean): QuestionRow => ({ type: "rating", label: "", required, choices: "", rows: "", savedRows: [], scaleMax: "5", minLabel: "", maxLabel: "" });
+const PAGE_OPTIONS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+
+/** A new question gets its id here, so a later question's condition can point at it before it is saved. */
+const newQuestionId = () => Array.from({ length: 10 }, () => Math.floor(Math.random() * 16).toString(16)).join("");
+
+const emptyRow = (required: boolean, page = "1"): QuestionRow => ({
+  id: newQuestionId(),
+  type: "rating",
+  label: "",
+  required,
+  choices: "",
+  rows: "",
+  savedRows: [],
+  scaleMax: "5",
+  minLabel: "",
+  maxLabel: "",
+  page,
+  showQuestion: "",
+  showEquals: "",
+});
 
 /** Matrix rows with ids: the same label keeps its id; a line edited in place keeps the id of the row that was there. */
 function rowsWithIds(text: string, saved: Array<{ id: string; label: string }>): Array<{ id?: string; label: string }> {
@@ -76,6 +101,9 @@ export function SurveyEditor({ eventId, value }: { eventId: string; value: Surve
           scaleMax: String(q.scaleMax || 5),
           minLabel: q.minLabel,
           maxLabel: q.maxLabel,
+          page: String(q.page || 1),
+          showQuestion: q.showIf?.questionId ?? "",
+          showEquals: q.showIf?.equals ?? "",
         }))
       : [emptyRow(true)],
   );
@@ -95,6 +123,8 @@ export function SurveyEditor({ eventId, value }: { eventId: string; value: Surve
       scaleMax: row.type === "rating" ? Number(row.scaleMax) : undefined,
       minLabel: row.type === "rating" ? row.minLabel : "",
       maxLabel: row.type === "rating" ? row.maxLabel : "",
+      page: Number(row.page) || 1,
+      showIf: row.showQuestion ? { questionId: row.showQuestion, equals: row.showEquals } : null,
     })),
   );
 
@@ -177,13 +207,55 @@ export function SurveyEditor({ eventId, value }: { eventId: string; value: Surve
                 </FormField>
               </div>
             ) : null}
+            {kind === "survey" || rows.some((r) => Number(r.page) > 1) ? (
+              <div className="grid gap-3 sm:col-span-3 sm:grid-cols-[8rem_1fr_1fr]">
+                <FormField label="Page" htmlFor={`q-page-${index}`} hint="Pages are shown one after another (Tovább / Vissza).">
+                  <NativeSelect id={`q-page-${index}`} value={row.page} onChange={(e) => update(index, { page: e.target.value })}>
+                    {PAGE_OPTIONS.map((n) => (
+                      <option key={n} value={String(n)}>
+                        {n}
+                      </option>
+                    ))}
+                  </NativeSelect>
+                </FormField>
+                <FormField label="Show only if (optional)" htmlFor={`q-show-${index}`}>
+                  <NativeSelect id={`q-show-${index}`} value={row.showQuestion} onChange={(e) => update(index, { showQuestion: e.target.value, showEquals: "" })}>
+                    <option value="">Always shown</option>
+                    {rows
+                      .slice(0, index)
+                      .filter((r) => r.type === "choice" && r.id)
+                      .map((r) => (
+                        <option key={r.id} value={r.id}>
+                          {r.label || "(untitled)"}
+                        </option>
+                      ))}
+                  </NativeSelect>
+                </FormField>
+                {row.showQuestion ? (
+                  <FormField label="… was answered" htmlFor={`q-equals-${index}`}>
+                    <NativeSelect id={`q-equals-${index}`} value={row.showEquals} onChange={(e) => update(index, { showEquals: e.target.value })}>
+                      <option value="">Choose…</option>
+                      {(rows.find((r) => r.id === row.showQuestion)?.choices ?? "")
+                        .split(",")
+                        .map((c) => c.trim())
+                        .filter(Boolean)
+                        .map((c) => (
+                          <option key={c} value={c}>
+                            {c}
+                          </option>
+                        ))}
+                    </NativeSelect>
+                  </FormField>
+                ) : null}
+              </div>
+            ) : null}
             <div className="sm:col-span-3">
               <CheckboxField name={`q-required-${index}`} label={row.type === "matrix" ? "Required (every row)" : "Required"} checked={row.required} onCheckedChange={(checked) => update(index, { required: checked })} />
             </div>
           </div>
         ))}
         <div>
-          <Button type="button" variant="outline" onClick={() => setRows((current) => [...current, emptyRow(false)])}>
+          <Button type="button" variant="outline" onClick={() => setRows((current) => [...current, emptyRow(false, current[current.length - 1]?.page ?? "1")])}>
             <Plus /> Add question
           </Button>
         </div>

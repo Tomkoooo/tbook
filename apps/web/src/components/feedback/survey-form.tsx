@@ -21,6 +21,23 @@ export interface SurveyFormQuestion {
   scaleMax?: number;
   minLabel?: string;
   maxLabel?: string;
+  /** 1-based form page (default 1). */
+  page?: number;
+  /** Shown only when the earlier choice question `questionId` was answered `equals`. */
+  showIf?: { questionId: string; equals: string } | null;
+}
+
+/** Same rule as the server (`visibleQuestions` in the feedback module): a hidden question is not asked. */
+function visibleOf(questions: SurveyFormQuestion[], answers: Record<string, SurveyFormAnswer>): SurveyFormQuestion[] {
+  const shown = new Set<string>();
+  const out: SurveyFormQuestion[] = [];
+  for (const question of questions) {
+    const rule = question.showIf;
+    if (rule && !(shown.has(rule.questionId) && answers[rule.questionId] === rule.equals)) continue;
+    shown.add(question.id);
+    out.push(question);
+  }
+  return out;
 }
 
 export type SurveyFormAnswer = string | number | Record<string, string>;
@@ -112,6 +129,8 @@ export function SurveyForm({
   const [sendFailed, setSendFailed] = useState(false);
   const [deviceCount, setDeviceCount] = useState<number | null>(null);
   const [pending, start] = useTransition();
+  /** The page number (as in `question.page`) being shown. */
+  const [page, setPage] = useState(1);
   const sending = useRef(false);
 
   // Restore an unsent kiosk form (page reloaded mid-answer or after a failed send).
@@ -139,6 +158,7 @@ export function SurveyForm({
       setMissing([]);
       setSendFailed(false);
       setResult(null);
+      setPage(1);
       window.scrollTo({ top: 0 });
     }, RESET_AFTER_MS);
     return () => clearTimeout(timer);
@@ -168,20 +188,49 @@ export function SurveyForm({
     });
   };
 
+  // Pages that have at least one shown question; the current one falls back to the first when its questions are hidden.
+  const visible = visibleOf(questions, answers);
+  const pages = [...new Set(visible.map((q) => q.page ?? 1))];
+  const currentPage = pages.includes(page) ? page : (pages[0] ?? 1);
+  const pageIndex = Math.max(0, pages.indexOf(currentPage));
+  const isLastPage = pageIndex >= pages.length - 1;
+  const shownHere = visible.filter((q) => (q.page ?? 1) === currentPage);
+
+  /** Checks the required, shown questions of `scope`; on a gap marks it and scrolls to it. */
+  const checkRequired = (scope: SurveyFormQuestion[]): boolean => {
+    const unanswered = scope.filter((q) => q.required && !isAnswered(q, answers[q.id]));
+    setMissing(unanswered.map((q) => q.id));
+    if (unanswered.length === 0) return true;
+    setResult({ ok: false, message: "Kérjük, válaszolj minden kötelező kérdésre (pirossal jelölve)." });
+    setSendFailed(false);
+    const first = unanswered[0]!;
+    const firstPage = first.page ?? 1;
+    if (firstPage !== currentPage) setPage(firstPage);
+    setTimeout(() => document.getElementById(`q-${first.id}`)?.scrollIntoView({ behavior: "smooth", block: "start" }), 0);
+    return false;
+  };
+
+  const goTo = (target: number) => {
+    setResult(null);
+    setMissing([]);
+    setPage(target);
+    window.scrollTo({ top: 0 });
+  };
+  const next = () => {
+    if (!checkRequired(shownHere)) return;
+    goTo(pages[pageIndex + 1]!);
+  };
+
   const send = () => {
-    const unanswered = questions.filter((q) => q.required && !isAnswered(q, answers[q.id])).map((q) => q.id);
-    setMissing(unanswered);
-    if (unanswered.length > 0) {
-      setResult({ ok: false, message: "Kérjük, válaszolj minden kötelező kérdésre (pirossal jelölve)." });
-      setSendFailed(false);
-      document.getElementById(`q-${unanswered[0]}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
-      return;
-    }
+    if (!checkRequired(visible)) return;
+    // Only what is shown is sent: an answer given before a "back" and a changed condition is dropped.
+    const sent: Record<string, SurveyFormAnswer> = {};
+    for (const q of visible) if (answers[q.id] !== undefined) sent[q.id] = answers[q.id]!;
     if (sending.current) return;
     sending.current = true;
     start(async () => {
       try {
-        const outcome = await submit(answers, code, { clientId });
+        const outcome = await submit(sent, code, { clientId });
         setResult(outcome);
         setSendFailed(!outcome.ok);
         if (outcome.ok) {
@@ -209,12 +258,19 @@ export function SurveyForm({
       className="grid gap-8"
       onSubmit={(e) => {
         e.preventDefault();
-        send();
+        if (isLastPage) send();
+        else next();
       }}
     >
       {testMode ? <Notice tone="warning">TESZT mód – ezek a válaszok nem számítanak bele az eredményekbe.</Notice> : null}
 
-      {questions.map((question) => {
+      {pages.length > 1 ? (
+        <p className="text-muted-foreground text-sm tabular-nums" aria-live="polite">
+          {pageIndex + 1}. oldal / {pages.length}
+        </p>
+      ) : null}
+
+      {shownHere.map((question) => {
         const isMissing = missing.includes(question.id);
         return (
           <fieldset key={question.id} id={`q-${question.id}`} className="grid scroll-mt-6 gap-3" aria-invalid={isMissing || undefined}>
@@ -280,7 +336,7 @@ export function SurveyForm({
         );
       })}
 
-      {needsCode ? (
+      {needsCode && isLastPage ? (
         <FormField label="Regisztrációs számod vagy törzsszámod" htmlFor="code">
           <Input id="code" value={code} onChange={(e) => setCode(e.target.value)} autoComplete="off" required />
         </FormField>
@@ -292,9 +348,16 @@ export function SurveyForm({
         </p>
       ) : null}
 
-      <Button type="submit" size="lg" disabled={pending} className={cn(kiosk && "h-20 text-2xl")}>
-        {pending ? "Küldés…" : sendFailed && kiosk ? "Újrapróbálás" : "Küldés"}
-      </Button>
+      <div className="grid gap-3">
+        <Button type="submit" size="lg" disabled={pending} className={cn(kiosk && "h-20 text-2xl")}>
+          {isLastPage ? (pending ? "Küldés…" : sendFailed && kiosk ? "Újrapróbálás" : "Küldés") : "Tovább"}
+        </Button>
+        {pageIndex > 0 ? (
+          <Button type="button" variant="outline" size="lg" disabled={pending} className={cn(kiosk && "h-16 text-xl")} onClick={() => goTo(pages[pageIndex - 1]!)}>
+            Vissza
+          </Button>
+        ) : null}
+      </div>
 
       {kiosk && deviceCount != null ? (
         <p className="text-muted-foreground text-center text-sm tabular-nums">
