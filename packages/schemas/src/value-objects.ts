@@ -115,5 +115,10 @@ export const bookingAttendeeSchema = z.object({
   members: z.array(bookingTeamMemberSchema).optional(),
   /** Labels organizers put on a guest (e.g. "VIP"), shown at check-in. */
   tags: z.array(z.string()).optional(),
+  /**
+   * Soft-deleted answers: question key → the answer it had before it was given up (e.g. the bus seat a guest
+   * dropped), with when and by whom. Kept for the record; reads use `fields` only.
+   */
+  deletedFields: z.record(z.string(), z.object({ value: attendeeFieldValueSchema, deletedAt: z.coerce.date(), deletedBy: z.string(), label: z.string().optional() })).optional(),
 });
 export type BookingAttendee = z.infer<typeof bookingAttendeeSchema>;

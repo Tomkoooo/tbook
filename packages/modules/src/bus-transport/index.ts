@@ -135,13 +135,15 @@ export function registerBusTransportModule(): void {
       return null;
     }
     // After the bus deadline only seats the booking already held may be kept; no new or moved seats.
-    if (busBookingClosed(ctx.modules, new Date(ctx.event.startDate))) assertNoNewSeats(wanted, editReleases.get(ctx.bookingId));
+    const closed = busBookingClosed(ctx.modules, new Date(ctx.event.startDate));
+    if (closed) assertNoNewSeats(wanted, editReleases.get(ctx.bookingId));
     const reservation = await reserveSeats(eventId, wanted);
     await syncBusWaitlist({ organizationId: ctx.organizationId, eventId }, ctx.bookingId, ctx.attendees, ctx.fieldSchema);
     const released = editReleases.get(ctx.bookingId);
     if (released) {
       editReleases.delete(ctx.bookingId);
-      if ([...released].some(([routeId, count]) => count > (wanted.get(routeId) ?? 0))) await seatsFreed(eventId);
+      // A seat given up after the deadline stays empty: nobody can book it, so the bus waitlist isn't emailed.
+      if (!closed && [...released].some(([routeId, count]) => count > (wanted.get(routeId) ?? 0))) await seatsFreed(eventId);
     }
     return reservation;
   });

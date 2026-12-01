@@ -29,7 +29,8 @@ export interface GuestPortalConfig {
   /**
    * Last moment (Budapest time, e.g. "2026-11-24 16:00") to book or change a bus seat. After it: no new
    * seats (the bus routes show as closed, only the bus waitlist is offered), and a guest who holds a seat can't
-   * change or cancel it (the bus question and `busFieldKeys` are locked). Everything else stays editable. Empty: no deadline.
+   * change it (the bus question and `busFieldKeys` are locked) but can still drop it (`canDropBus`): the seat is
+   * freed, nobody is moved up or emailed. Everything else stays editable. Empty: no deadline.
    */
   busChangesCloseAt?: string;
   /** Comma-separated question keys that count as "the bus" besides the bus-route question (e.g. transzfer). */
@@ -112,12 +113,23 @@ export function busChangesClosed(config: GuestPortalConfig, event: IEvent, now =
   return at != null && now >= at.getTime();
 }
 
+/** The questions that count as "the bus": the bus-route question(s) and `busFieldKeys` (default `transzfer`). */
+function busKeys(schema: AttendeeFieldDef[], config: GuestPortalConfig): string[] {
+  return [...busRouteFields(schema).map((field) => field.key), ...(config.busFieldKeys ?? "transzfer").split(",").map((key) => key.trim()).filter(Boolean)];
+}
+
 function lockedKeys(schema: AttendeeFieldDef[], config: GuestPortalConfig, busClosed = false): string[] {
   const configured = (config.lockedFields ?? "").split(",").map((key) => key.trim()).filter(Boolean);
-  const bus = busClosed
-    ? [...busRouteFields(schema).map((field) => field.key), ...(config.busFieldKeys ?? "transzfer").split(",").map((key) => key.trim()).filter(Boolean)]
-    : [];
-  return [...new Set([...identifyingKeys(schema), ...configured, ...bus])];
+  return [...new Set([...identifyingKeys(schema), ...configured, ...(busClosed ? busKeys(schema, config) : [])])];
+}
+
+/**
+ * True when the answers after an edit give up the bus: every bus-route question is empty or hidden (e.g.
+ * transfer "nem"), so no seat and no bus-waitlist answer is left. Used to let a guest drop a locked seat.
+ */
+export function dropsBus(schema: AttendeeFieldDef[], answers: Record<string, AttendeeFieldValue>): boolean {
+  const routes = busRouteFields(schema);
+  return routes.length > 0 && routes.every((field) => !isFieldVisible(field, answers) || String(answers[field.key] ?? "").trim() === "");
 }
 
 export interface GuestView {
@@ -150,6 +162,11 @@ export interface GuestView {
   transferRules: string;
   canEdit: boolean;
   canCancel: boolean;
+  /**
+   * Added: the guest holds a bus seat and may give it up here (also after the bus deadline, when the bus
+   * questions are locked): send the transfer "no" answer and an empty bus answer to the update.
+   */
+  canDropBus: boolean;
   /** Added: present (true) only for a test registration. */
   test?: true;
 }
@@ -163,7 +180,8 @@ export async function guestView(found: Found): Promise<GuestView> {
   const bus = await busForAttendee(booking, attendeeIndex);
   // After the deadline only a guest who holds a seat is locked (no change, no bus cancel). Guests without a seat
   // may still ask for the bus waitlist: the bus question then offers nothing but that option.
-  const locked = new Set(lockedKeys(schema, config, busChangesClosed(config, event) && Boolean(bus?.route)));
+  const seatLocked = busChangesClosed(config, event) && Boolean(bus?.route);
+  const locked = new Set(lockedKeys(schema, config, seatLocked));
   const open = changesOpen(event);
   const unmasked = ["yes", "true"].includes(String(config.showContactUnmasked ?? ""));
   const masked = (field: AttendeeFieldDef) => !unmasked && isContactField(field);
@@ -203,6 +221,7 @@ export async function guestView(found: Found): Promise<GuestView> {
     transferRules: busOn ? (ctx.modules.config<{ transferRules?: string }>(BUS_TRANSPORT).transferRules ?? "") : "",
     canEdit: open && config.allowEdit !== "no",
     canCancel: open && config.allowCancel !== "no" && booking.totalHuf <= 0,
+    canDropBus: open && config.allowEdit !== "no" && Boolean(route && busOn),
     ...(booking.isTest ? { test: true as const } : {}),
   };
 }
@@ -216,19 +235,28 @@ export async function updateGuest(eventId: string, code: string, input: Record<s
   const found = await findGuest(eventId, code, groupId, opts);
   const view = await guestView(found);
   if (!view.canEdit) throw ActionError.forbidden("Ezt a regisztrációt már nem lehet módosítani.");
+  const current = (plain(found.booking.attendees![found.attendeeIndex]!) as BookingAttendee).fields ?? {};
+  // After the bus deadline the bus questions of a guest with a seat are locked, but giving the seat up is allowed:
+  // the bus answers of the input are taken when, together, they leave no bus (seat freed, kept as a soft delete).
+  const bus = new Set(busKeys(view.form, found.config));
+  const busLocked = view.canDropBus && view.form.some((field) => bus.has(field.key) && !field.editable);
+  const busInput = Object.fromEntries(Object.entries(input).filter(([key]) => bus.has(key)).map(([key, value]) => [key, String(value ?? "").slice(0, 2000)]));
+  const dropping = busLocked && Object.keys(busInput).length > 0 && dropsBus(view.form, { ...current, ...busInput });
+  const editable = (field: (typeof view.form)[number]) => field.editable || (dropping && bus.has(field.key) && !field.identifier && !field.unique);
   const fields: Record<string, AttendeeFieldValue> = {};
   for (const field of view.form) {
-    if (!field.editable || !(field.key in input)) continue;
+    if (!editable(field) || !(field.key in input)) continue;
     const raw = input[field.key];
     if (field.masked && String(raw ?? "") === String(view.fields[field.key] ?? "")) continue;
     fields[field.key] = typeof raw === "number" ? raw : typeof raw === "boolean" ? String(raw) : String(raw ?? "").slice(0, 2000);
   }
   // Answers to questions that are now hidden (e.g. bus after "no transfer") are dropped.
-  const merged = { ...((plain(found.booking.attendees![found.attendeeIndex]!) as BookingAttendee).fields ?? {}), ...fields };
+  const merged = { ...current, ...fields };
   for (const field of view.form) if (!isFieldVisible(field, merged) && field.key in merged) fields[field.key] = "";
   const updated = await editBookingAttendee(String(found.booking._id), found.attendeeIndex, fields, {
     by: "guest",
-    lockedKeys: view.form.filter((field) => !field.editable).map((field) => field.key),
+    lockedKeys: view.form.filter((field) => !editable(field)).map((field) => field.key),
+    ...(dropping ? { softDeleteKeys: [...bus] } : {}),
   });
   // Automatic emails after the change (e.g. the bus email once a bus is picked) are sent by the
   // event-emails module's edit hook, the same for guest and organizer edits.

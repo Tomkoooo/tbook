@@ -137,7 +137,15 @@ export async function replaceBookingAttendees(bookingId: string, incoming: Booki
 
   const next = normalizeAttendeePayload(schema, incoming, memberSchema).map((attendee, index) => {
     const old = previous[index];
-    return { ...attendee, id: old?.id ?? attendee.id, registrationNumber: old?.registrationNumber ?? attendee.registrationNumber, tags: old?.tags };
+    // Soft-deleted answers stay on the guest: the stored ones plus any the caller adds (`editBookingAttendee` `softDeleteKeys`).
+    const deletedFields = { ...old?.deletedFields, ...incoming[index]?.deletedFields };
+    return {
+      ...attendee,
+      id: old?.id ?? attendee.id,
+      registrationNumber: old?.registrationNumber ?? attendee.registrationNumber,
+      tags: old?.tags,
+      ...(Object.keys(deletedFields).length > 0 ? { deletedFields } : {}),
+    };
   });
 
   if (!opts.skipEligibility) {
@@ -212,12 +220,16 @@ async function moveHoldings(booking: IBooking, ctx: EventContext, previous: Book
   }
 }
 
-/** Edits one attendee's answers; `lockedKeys` keep their stored value (e.g. the guest's own ID). */
+/**
+ * Edits one attendee's answers; `lockedKeys` keep their stored value (e.g. the guest's own ID).
+ * `softDeleteKeys`: answers this edit gives up (e.g. a dropped bus seat) are kept on the guest as
+ * `deletedFields` (old value, when, `by`).
+ */
 export async function editBookingAttendee(
   bookingId: string,
   attendeeIndex: number,
   fields: Record<string, AttendeeFieldValue>,
-  opts: ReplaceAttendeesOptions & { lockedKeys?: string[] },
+  opts: ReplaceAttendeesOptions & { lockedKeys?: string[]; softDeleteKeys?: string[] },
 ): Promise<IBooking> {
   const booking = await BookingModel.findById(bookingId).exec();
   if (!booking) throw ActionError.notFound("Booking not found");
@@ -230,7 +242,14 @@ export async function editBookingAttendee(
     if (key in (current.fields ?? {})) merged[key] = current.fields[key]!;
     else delete merged[key];
   }
-  attendees[attendeeIndex] = { ...current, fields: merged };
+  const deletedFields = { ...current.deletedFields };
+  const now = new Date();
+  for (const key of opts.softDeleteKeys ?? []) {
+    const before = current.fields?.[key];
+    if (before == null || before === "" || String(before) === String(merged[key] ?? "")) continue;
+    deletedFields[key] = { value: before, deletedAt: now, deletedBy: opts.by };
+  }
+  attendees[attendeeIndex] = { ...current, fields: merged, ...(Object.keys(deletedFields).length > 0 ? { deletedFields } : {}) };
   return replaceBookingAttendees(bookingId, attendees, opts);
 }
 

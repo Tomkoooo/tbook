@@ -26,8 +26,9 @@ import {
 } from "@tbook/services";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import "./index";
-import { BusRouteModel } from "./bus-transport/model";
+import { BusRouteModel, BusWaitlistEntryModel } from "./bus-transport/model";
 import { createRoute } from "./bus-transport/service";
+import { setBusWaitlistTransporter } from "./bus-transport/waitlist";
 import { EmailDeliveryModel, EventEmailModel } from "./event-emails/model";
 import { createEventEmail, setEventEmailTransporter } from "./event-emails/service";
 import { SurveyModel, SurveyRespondentModel, SurveyResponseModel } from "./feedback/model";
@@ -117,7 +118,7 @@ describe("guest features", () => {
 
   beforeEach(async () => {
     await Promise.all(
-      [BookingModel, EventModel, EventGroupModel, OrganizationModel, VoucherModel, DataListModel, DataListRowModel, FieldClaimModel, BusRouteModel, EventEmailModel, EmailDeliveryModel, WaitlistEntryModel, SurveyModel, SurveyResponseModel, SurveyRespondentModel, GuestTagRuleModel].map((m) =>
+      [BookingModel, EventModel, EventGroupModel, OrganizationModel, VoucherModel, BusWaitlistEntryModel, DataListModel, DataListRowModel, FieldClaimModel, BusRouteModel, EventEmailModel, EmailDeliveryModel, WaitlistEntryModel, SurveyModel, SurveyResponseModel, SurveyRespondentModel, GuestTagRuleModel].map((m) =>
         (m as unknown as { deleteMany: (q: object) => Promise<unknown> }).deleteMany({}),
       ),
     );
@@ -219,6 +220,50 @@ describe("guest features", () => {
     expect(booking.guests).toBe(1);
     expect(booking.changeLog.some((c) => c.action === "attendee_cancelled" && c.by === "guest")).toBe(true);
     await expect(lookupGuest(eventId, "1002", groupId)).rejects.toThrow();
+  });
+
+  it("after the bus deadline a guest can drop their seat (kept as a soft delete, nobody emailed) but not take or move one", async () => {
+    const { bookingId } = await register([guest("1001", { transfer: "igen", bus: busA })]);
+    await register([guest("1003", { transfer: "igen", bus: "waitlist" })]);
+    await EventModel.updateOne(
+      { _id: eventId },
+      { $set: { "modules.guest-portal.config": { busChangesCloseAt: "2020-01-01 00:00", busFieldKeys: "transfer" } } },
+    );
+    const view = await lookupGuest(eventId, "1001", groupId);
+    expect(view.canDropBus).toBe(true);
+    expect(view.form.find((f) => f.key === "bus")?.editable).toBe(false);
+    expect(view.form.find((f) => f.key === "transfer")?.editable).toBe(false);
+
+    // Moving to another bus is still ignored.
+    await updateGuest(eventId, "1001", { bus: busB }, groupId);
+    expect((await BookingModel.findById(bookingId))!.attendees[0]!.fields.bus).toBe(busA);
+    expect(await seats(busA)).toBe(1);
+
+    expect(await BusWaitlistEntryModel.countDocuments({ eventId })).toBe(1);
+    sent.length = 0;
+    setBusWaitlistTransporter(transporter as never);
+    const dropped = await updateGuest(eventId, "1001", { transfer: "nem", bus: "" }, groupId).finally(() => setBusWaitlistTransporter(undefined));
+    expect(dropped.bus).toBeNull();
+    expect(dropped.canDropBus).toBe(false);
+    expect(await seats(busA)).toBe(0);
+    const stored = (await BookingModel.findById(bookingId))!;
+    const attendee = stored.attendees[0]!;
+    expect(attendee.fields.transfer).toBe("nem");
+    expect(attendee.fields.bus ?? "").toBe("");
+    expect(attendee.deletedFields?.bus).toMatchObject({ value: busA, deletedBy: "guest" });
+    expect(attendee.deletedFields?.transfer).toMatchObject({ value: "igen", deletedBy: "guest" });
+    expect(stored.changeLog.some((c) => c.action === "edited" && c.by === "guest")).toBe(true);
+    // The freed seat stays empty: the bus waitlist isn't emailed.
+    expect(sent).toEqual([]);
+    expect((await BusWaitlistEntryModel.findOne({ eventId }))!.notifiedAt ?? null).toBeNull();
+
+    // A later edit keeps the soft-deleted answers.
+    await updateGuest(eventId, "1001", { diet: "veg" }, groupId);
+    expect((await BookingModel.findById(bookingId))!.attendees[0]!.deletedFields?.bus).toMatchObject({ value: busA });
+
+    // No new seat after the deadline.
+    await expect(updateGuest(eventId, "1001", { transfer: "igen", bus: busA }, groupId)).rejects.toThrow();
+    expect(await seats(busA)).toBe(0);
   });
 
   it("guest self-service is off unless the module is on", async () => {

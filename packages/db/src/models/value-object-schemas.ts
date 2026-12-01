@@ -86,6 +86,8 @@ export const bookingAttendeeSchema = new Schema(
     fields: { type: Schema.Types.Mixed, default: {} },
     members: { type: [bookingTeamMemberSchema], default: undefined },
     tags: { type: [String], default: undefined },
+    /** Soft-deleted answers (key → { value, deletedAt, deletedBy, label? }), see `BookingAttendee.deletedFields`. */
+    deletedFields: { type: Schema.Types.Mixed, default: undefined },
   },
   { _id: false },
 );

@@ -219,7 +219,8 @@ Rate-limited per client. The lookup returns `{ guest }`:
 - `bus`: `{ code, city, pickupPoint, departureAt, departure, routeName, stopIndex, returnInfo, captainName, captainPhone }` (city / pickup / departure = the guest's stop on a multi-stop bus), or `null`;
 - `transferRules`: the bus module's rules text (e.g. the 15-minute wait rule);
 - `busWaitlist`: `{ position }` (1 = next) when the guest asked to be notified about a bus seat, otherwise `null`;
-- `canEdit`, `canCancel`.
+- `canEdit`, `canCancel`;
+- `canDropBus` (added): the guest holds a bus seat and may give it up here. After the bus deadline (guest-portal setting `busChangesCloseAt`) the bus questions are locked (`editable: false`), but an update that leaves no bus (transfer "no" answer and/or an empty bus answer, e.g. `{ "transzfer": "nem", "busz": "" }`) is still accepted: the seat is freed and stays empty (nobody moved up, no bus-waitlist email), and the old answers are kept on the guest as `deletedFields`. Any other bus change is ignored after the deadline.
 
 An update is checked like a registration (required answers, rules, unique ID, bus seats). Automatic emails are sent again only where the change matters: the guest matches the email's conditions now and a question those conditions look at changed, or the guest's email address changed (see "Two bus states" above). In a group registration, cancel removes only that guest; the record is kept and listed as cancelled.
 
