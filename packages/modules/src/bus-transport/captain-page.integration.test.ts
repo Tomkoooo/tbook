@@ -7,7 +7,7 @@ import { EmailDeliveryModel, EventEmailModel } from "../event-emails/model";
 import { setEventEmailTransporter } from "../event-emails/service";
 import { lookupGuest } from "../guest-portal/service";
 import { setModuleMailTransporter } from "../shared/mail";
-import { returnNoticeRecipients, returnTimeOptions, sendCaptainLink, sendReturnTimeNotice, setReturnNoticeScheduler, setReturnTime } from "./captain";
+import { captainRoutesForEmail, returnNoticeRecipients, returnTimeOptions, sendCaptainLink, sendReturnTimeNotice, setReturnNoticeScheduler, setReturnTime } from "./captain";
 import { BusReturnInformModel, BusReturnModeModel, BusRouteModel } from "./model";
 import {
   createRoute,
@@ -17,6 +17,8 @@ import {
   listPassengers,
   rotateCaptainDemoToken,
   setReturnMode,
+  signCaptainLink,
+  SIGNED_CAPTAIN_LINK_TTL_MS,
   updateRoute,
   upsertRoutesByCode,
 } from "./service";
@@ -188,5 +190,52 @@ describe("captain page: return time, return mode, captain link", () => {
 
     await BusRouteModel.updateOne({ _id: busId }, { captainEmail: "" });
     await expect(sendCaptainLink(orgId, busId, { baseUrl: "https://x" })).rejects.toThrow(/e-mail address first/);
+  });
+  it("signed captain links open the bus until they expire, and break on tampering or a new captain", async () => {
+    const now = Date.now();
+    const token = signCaptainLink(await route(), { now })!;
+    expect(token).toMatch(/^s\./);
+    expect(String((await findRouteByCaptainPageToken(token, { now }))?.route._id)).toBe(busId);
+    expect(await findRouteByCaptainPageToken(token, { now })).toMatchObject({ demo: false });
+    // Expired.
+    expect(await findRouteByCaptainPageToken(token, { now: now + SIGNED_CAPTAIN_LINK_TTL_MS + 1000 })).toBeNull();
+    // Tampered signature, tampered expiry, another route id.
+    const parts = token.split(".");
+    expect(await findRouteByCaptainPageToken([...parts.slice(0, 3), `${parts[3]!.slice(0, -1)}${parts[3]!.endsWith("A") ? "B" : "A"}`].join("."), { now })).toBeNull();
+    expect(await findRouteByCaptainPageToken([parts[0], parts[1], String(Number(parts[2]) + 3600), parts[3]].join("."), { now })).toBeNull();
+    const other = await createRoute(orgId, eventId, { code: "B02", city: "Pécs", capacity: 5, captainEmail: "kapitany@example.com" });
+    expect(await findRouteByCaptainPageToken([parts[0], String(other._id), parts[2], parts[3]].join("."), { now })).toBeNull();
+    // The e-mailed link isn't touched (no rotation).
+    expect((await route()).captainTokenHash ?? null).toBeNull();
+    // A new captain e-mail invalidates the link.
+    await BusRouteModel.updateOne({ _id: busId }, { captainEmail: "uj@example.com" });
+    expect(await findRouteByCaptainPageToken(token, { now })).toBeNull();
+    // No captain e-mail: no link.
+    await BusRouteModel.updateOne({ _id: busId }, { captainEmail: "" });
+    expect(signCaptainLink(await route())).toBeNull();
+  });
+
+  it("finds a guest's captain buses by e-mail and gives them signed links in the guest lookup", async () => {
+    await createBookingWithCheckout(
+      { eventId, guests: 1, customer, attendees: [{ fields: { name: "Kapitány Kázmér", employee_id: "2001", email: "Kapitany@Example.com", bus: busId } }] },
+      { groupId },
+    );
+    await register("1001");
+    expect((await captainRoutesForEmail(eventId, " KAPITANY@example.com ")).map((r) => r.code)).toEqual(["B01"]);
+    expect(await captainRoutesForEmail(eventId, "")).toEqual([]);
+
+    const captain = await lookupGuest(eventId, "2001", groupId, { captainBaseUrl: "https://tbook.example.hu/" });
+    expect(captain.captainOf).toHaveLength(1);
+    expect(captain.captainOf![0]).toMatchObject({ code: "B01", city: "Szeged" });
+    const url = captain.captainOf![0]!.url;
+    expect(url).toMatch(/^https:\/\/tbook\.example\.hu\/captain\/s\./);
+    expect(String((await findRouteByCaptainPageToken(url.split("/captain/")[1]!))?.route._id)).toBe(busId);
+
+    expect((await lookupGuest(eventId, "1001", groupId, { captainBaseUrl: "https://x" })).captainOf).toEqual([]);
+    // Without a base URL (update, cancel…) the field is left out.
+    expect((await lookupGuest(eventId, "2001", groupId)).captainOf).toBeUndefined();
+    // A hidden bus gives no captain access.
+    await BusRouteModel.updateOne({ _id: busId }, { active: false });
+    expect((await lookupGuest(eventId, "2001", groupId, { captainBaseUrl: "https://x" })).captainOf).toEqual([]);
   });
 });

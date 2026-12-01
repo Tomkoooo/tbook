@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import ExcelJS from "exceljs";
 import { Types } from "mongoose";
 import { ActionError } from "@tbook/actions";
@@ -426,7 +426,8 @@ function phoneOf(row: EventAttendee): string {
   return String(own ?? row.booking.customer?.phone ?? "");
 }
 
-function emailOf(row: EventAttendee): string {
+/** The attendee's own e-mail answer, else the booking contact's. */
+export function emailOf(row: EventAttendee): string {
   const emailField = ((row.booking.attendeeFieldSchema ?? []) as AttendeeFieldDef[]).find((field) => field.type === "email");
   const own = emailField ? row.fields[emailField.key] : undefined;
   return String(own ?? row.booking.customer?.email ?? "");
@@ -600,12 +601,64 @@ export async function rotateCaptainDemoToken(organizationId: string, routeId: st
   return token;
 }
 
+// ---- Signed captain links (from the guest's own page) ------------------------------
+
+/** How long a signed captain link works. */
+export const SIGNED_CAPTAIN_LINK_TTL_MS = 24 * 3_600_000;
+
+function captainLinkSecret(): string | null {
+  const configured = (process.env.TBOOK_CAPTAIN_LINK_SECRET || process.env.AUTH_SECRET || "").trim();
+  if (configured) return configured;
+  return process.env.NODE_ENV === "production" ? null : "tbook-captain-link-dev-key";
+}
+
+function captainLinkSignature(secret: string, routeId: string, captainEmail: string, expiresAt: number): string {
+  return createHmac("sha256", secret).update(`captain-link|${routeId}|${captainEmail.trim().toLowerCase()}|${expiresAt}`).digest("base64url");
+}
+
 /**
- * Resolves a captain page token: the captain's own link, or a demo link
- * (`demo: true`: nothing may be saved). Null for an unknown or revoked one.
+ * A captain page token that needs nothing stored: `s.<routeId>.<expiry>.<sig>`,
+ * an HMAC over the route, its captain's e-mail and the expiry. The guest
+ * portal hands it to a logged-in captain, so the e-mailed link is never
+ * rotated. It stops working when it expires or the bus gets another
+ * captain e-mail. Null when no signing secret is configured (production
+ * without AUTH_SECRET).
  */
-export async function findRouteByCaptainPageToken(token: string): Promise<{ route: IBusRoute; demo: boolean } | null> {
+export function signCaptainLink(route: Pick<IBusRoute, "_id" | "captainEmail">, opts: { now?: number; ttlMs?: number } = {}): string | null {
+  const secret = captainLinkSecret();
+  const email = route.captainEmail?.trim() ?? "";
+  if (!secret || !email) return null;
+  const expiresAt = Math.floor(((opts.now ?? Date.now()) + (opts.ttlMs ?? SIGNED_CAPTAIN_LINK_TTL_MS)) / 1000);
+  const routeId = String(route._id);
+  return `s.${routeId}.${expiresAt}.${captainLinkSignature(secret, routeId, email, expiresAt)}`;
+}
+
+async function findRouteBySignedCaptainLink(token: string, now = Date.now()): Promise<IBusRoute | null> {
+  const match = /^s\.([0-9a-f]{24})\.(\d{1,12})\.([\w-]{43})$/.exec(token);
+  const secret = captainLinkSecret();
+  if (!match || !secret) return null;
+  const [, routeId, exp, sig] = match;
+  const expiresAt = Number(exp);
+  if (expiresAt * 1000 <= now) return null;
+  const route = await BusRouteModel.findById(routeId).exec();
+  const email = route?.captainEmail?.trim() ?? "";
+  if (!route || !email || !route.active) return null;
+  const expected = Buffer.from(captainLinkSignature(secret, routeId!, email, expiresAt));
+  const given = Buffer.from(sig!);
+  return expected.length === given.length && timingSafeEqual(expected, given) ? route : null;
+}
+
+/**
+ * Resolves a captain page token: the captain's own link (e-mailed or
+ * signed), or a demo link (`demo: true`: nothing may be saved). Null for an
+ * unknown, revoked or expired one.
+ */
+export async function findRouteByCaptainPageToken(token: string, opts: { now?: number } = {}): Promise<{ route: IBusRoute; demo: boolean } | null> {
   if (!token || token.length < 20) return null;
+  if (token.startsWith("s.")) {
+    const signed = await findRouteBySignedCaptainLink(token, opts.now);
+    return signed ? { route: signed, demo: false } : null;
+  }
   const hash = hashToken(token);
   const own = await BusRouteModel.findOne({ captainTokenHash: hash }).exec();
   if (own) return { route: own, demo: false };

@@ -1,4 +1,5 @@
 import { guestPortal } from "@tbook/modules";
+import { appBaseUrl } from "@/lib/app-base-url";
 import { requireApiKeyGroup } from "@/lib/v1/auth";
 import { readGuestBody } from "@/lib/v1/guest";
 import { enforceV1RateLimit } from "@/lib/v1/rate-limit";
@@ -12,13 +13,14 @@ import { runV1 } from "@/lib/v1/response";
  * With the preview key (X-TBook-Preview) it also works on a draft event and
  * finds test registrations (searched first); without it a draft event and
  * test registrations are "not found". A test registration's response adds
- * `test: true`.
+ * `test: true`. `captainOf` lists the buses the guest captains, each with
+ * a signed captain page link (24 h).
  */
 export async function POST(request: Request) {
   return runV1(request, async () => {
     const { groupId, preview } = await requireApiKeyGroup(request);
     enforceV1RateLimit(request, "t-book:guest", 20);
     const { eventId, code } = await readGuestBody(request);
-    return { guest: await guestPortal.lookupGuest(eventId, code, groupId, { preview }) };
+    return { guest: await guestPortal.lookupGuest(eventId, code, groupId, { preview, captainBaseUrl: await appBaseUrl() }) };
   });
 }

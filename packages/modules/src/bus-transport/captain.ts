@@ -7,7 +7,7 @@ import { EventEmailModel, type IEventEmail } from "../event-emails/model";
 import { createEventEmail, sendSystemEmailToAttendee, sendSystemEmailToContact, systemEmailPlan } from "../event-emails/service";
 import { plainTextToTemplateHtml } from "../event-emails/system";
 import { BusCaptainInformModel, BusReturnInformModel, BusRouteModel, type IBusRoute } from "./model";
-import { busForAttendee, formatDeparture, getRouteForOrg, rotateCaptainToken, routeAttendees, routeStops, type RouteAttendee } from "./service";
+import { busForAttendee, formatDeparture, getRouteForOrg, listRoutes, rotateCaptainToken, routeAttendees, routeStops, signCaptainLink, type RouteAttendee } from "./service";
 
 /**
  * The bus captain's details for passengers. A captain is often named only
@@ -289,6 +289,33 @@ async function captainLinkPlan(organizationId: string, event: NonNullable<Awaite
   if (plan.state === "off") throw ActionError.validation("The “Bus: captain's link” email is switched off for this event (Emails page). Switch it on to send.");
   if (plan.state !== "on") throw ActionError.validation("Switch on Event emails for this event to send captain links.");
   return plan;
+}
+
+// ---- Captain access from the guest's own page ------------------------------------------
+
+/** The event's active buses whose captain e-mail is this address (case-insensitive). */
+export async function captainRoutesForEmail(eventId: string, email: string): Promise<IBusRoute[]> {
+  const wanted = email.trim().toLowerCase();
+  if (!wanted) return [];
+  return (await listRoutes(eventId)).filter((route) => route.active && route.captainEmail?.trim().toLowerCase() === wanted);
+}
+
+export interface CaptainAccess {
+  routeId: string;
+  code: string;
+  city: string;
+  /** "/captain/<signed token>", valid for SIGNED_CAPTAIN_LINK_TTL_MS. */
+  path: string;
+}
+
+/** Signed captain page links for the buses this e-mail captains (none without a signing secret). */
+export async function captainAccessForEmail(eventId: string, email: string): Promise<CaptainAccess[]> {
+  const out: CaptainAccess[] = [];
+  for (const route of await captainRoutesForEmail(eventId, email)) {
+    const token = signCaptainLink(route);
+    if (token) out.push({ routeId: String(route._id), code: route.code, city: route.city, path: `/captain/${token}` });
+  }
+  return out;
 }
 
 // ---- Return time notice to passengers -------------------------------------------------

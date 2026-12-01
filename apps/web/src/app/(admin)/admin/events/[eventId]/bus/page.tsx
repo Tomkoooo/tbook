@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Download } from "lucide-react";
+import { Download, Eye } from "lucide-react";
 import { BUS_TRANSPORT, busTransport } from "@tbook/modules";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -9,7 +9,7 @@ import { PageTitle } from "@/components/page-title";
 import { SectionCard } from "@/components/section-card";
 import { requireAdminPage } from "@/lib/admin-page";
 import { hasPermissionOrFallback } from "@/lib/permission-fallbacks";
-import { eventPath } from "@/lib/event-routes";
+import { eventPath, eventPathWith } from "@/lib/event-routes";
 import { requireEvent, requireEventModule } from "@/lib/require-module";
 import { BusRouteDialog, BusRouteRowActions, RecountSeatsButton, RouteRequestButton, SendAllCaptainLinksButton } from "./bus-controls";
 import { BusWaitlistTable } from "./bus-waitlist-table";
@@ -50,6 +50,13 @@ export default async function BusPage({ params }: { params: Promise<{ eventId: s
         description="Routes guests choose at registration, their seats, captains and boarding."
         actions={
           <>
+            {routes.some((route) => route.active) ? (
+              <Button asChild variant="outline">
+                <Link href={eventPath(eventId, "bus", "captain-view")}>
+                  <Eye /> Captain view (all buses)
+                </Link>
+              </Button>
+            ) : null}
             {canManage ? (
               <>
                 <Button asChild variant="outline">
@@ -110,7 +117,13 @@ export default async function BusPage({ params }: { params: Promise<{ eventId: s
                         <Badge variant="warning" className="ml-2">
                           hidden
                         </Badge>
-                      ) : null}
+                      ) : (
+                        <div>
+                          <Link href={eventPathWith(eventId, "bus", { route: routeId }, "captain-view")} className="text-muted-foreground text-xs hover:underline">
+                            captain view
+                          </Link>
+                        </div>
+                      )}
                     </TableCell>
                     <TableCell>
                       {route.stops?.length ? (

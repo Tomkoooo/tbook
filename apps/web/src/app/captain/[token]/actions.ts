@@ -16,7 +16,14 @@ type Result = { ok: boolean; message?: string };
 
 async function captainRoute(token: string): Promise<{ route: busTransport.IBusRoute } | Result> {
   const found = await busTransport.findRouteByCaptainPageToken(token);
-  if (!found) return { ok: false, message: "Ez a link már nem érvényes. Kérj újat a szervezőtől." };
+  if (!found) {
+    return {
+      ok: false,
+      message: token.startsWith("s.")
+        ? "Ez a link lejárt. Nyisd meg újra a „Saját regisztrációm” oldalról, vagy használd az e-mailben kapott linket."
+        : "Ez a link már nem érvényes. Kérj újat a szervezőtől.",
+    };
+  }
   if (found.demo) return { ok: false, message: "Bemutató link: itt semmi nem mentődik." };
   if (!(await resolveModules({ eventId: String(found.route.eventId) })).isOn(BUS_TRANSPORT)) return { ok: false, message: "A buszos funkció ki van kapcsolva." };
   return { route: found.route };

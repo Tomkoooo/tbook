@@ -4,7 +4,8 @@ import { isFieldVisible } from "@tbook/domain";
 import { bookingEventContext, cancelBookingAttendee, editBookingAttendee, editableFieldSchema, resolveModules } from "@tbook/services";
 import type { AttendeeFieldDef, AttendeeFieldValue, BookingAttendee } from "@tbook/schemas";
 import { BUS_TRANSPORT, parseDeparture } from "../bus-transport";
-import { busForAttendee, busRouteFields, formatDeparture } from "../bus-transport/service";
+import { busForAttendee, busRouteFields, emailOf, formatDeparture } from "../bus-transport/service";
+import { captainAccessForEmail } from "../bus-transport/captain";
 import { busWaitlistPosition } from "../bus-transport/waitlist";
 import { attendeeKeyOf, findAttendeeByCode, toEventAttendees } from "../shared/attendees";
 import { sendSystemEmailToAttendee, systemEmailPlan } from "../event-emails/service";
@@ -62,6 +63,11 @@ function plain<T>(value: T): T {
 /** `preview`: the request carries the group's preview key — draft events and test registrations are visible. */
 export interface GuestPortalOptions {
   preview?: boolean;
+}
+
+export interface LookupGuestOptions extends GuestPortalOptions {
+  /** Absolute base of the captain page links in `captainOf` (e.g. "https://tbook.sironic.hu"); without it `captainOf` is left out. */
+  captainBaseUrl?: string;
 }
 
 async function portalEvent(eventId: string, groupId: string | null, opts: GuestPortalOptions = {}): Promise<{ event: IEvent; config: GuestPortalConfig }> {
@@ -169,6 +175,12 @@ export interface GuestView {
    * questions are locked): send the transfer "no" answer and an empty bus answer to the update.
    */
   canDropBus: boolean;
+  /**
+   * Added (lookup only): the buses this guest captains (their e-mail is the bus's captain e-mail), each
+   * with a signed link to the captain page that works for 24 hours. Empty for other guests and test
+   * registrations.
+   */
+  captainOf?: Array<{ code: string; city: string; url: string }>;
   /** Added: present (true) only for a test registration. */
   test?: true;
 }
@@ -229,8 +241,23 @@ export async function guestView(found: Found): Promise<GuestView> {
   };
 }
 
-export async function lookupGuest(eventId: string, code: string, groupId: string | null = null, opts: GuestPortalOptions = {}): Promise<GuestView> {
-  return guestView(await findGuest(eventId, code, groupId, opts));
+export async function lookupGuest(eventId: string, code: string, groupId: string | null = null, opts: LookupGuestOptions = {}): Promise<GuestView> {
+  const found = await findGuest(eventId, code, groupId, opts);
+  const view = await guestView(found);
+  if (opts.captainBaseUrl === undefined) return view;
+  return { ...view, captainOf: await guestCaptainOf(found, opts.captainBaseUrl) };
+}
+
+/** The buses the found guest captains, matched on their e-mail; none for a test registration or with the bus module off. */
+async function guestCaptainOf(found: Found, baseUrl: string): Promise<NonNullable<GuestView["captainOf"]>> {
+  const { booking, attendeeIndex, event } = found;
+  if (booking.isTest) return [];
+  const { ctx } = await bookingEventContext(booking);
+  if (!ctx.modules.isOn(BUS_TRANSPORT)) return [];
+  const row = toEventAttendees(booking)[attendeeIndex];
+  if (!row) return [];
+  const base = baseUrl.replace(/\/+$/, "");
+  return (await captainAccessForEmail(String(event._id), emailOf(row))).map((access) => ({ code: access.code, city: access.city, url: `${base}${access.path}` }));
 }
 
 /** Changes the guest's own answers; locked and masked-but-unchanged answers keep their stored value. */

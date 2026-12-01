@@ -12,8 +12,9 @@ export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Buszkapitány", robots: { index: false, follow: false } };
 
 /**
- * Bus captain's page, opened from the link the organizer sends. No login:
- * the unguessable link is the access, and it shows this one bus only.
+ * Bus captain's page, opened from the link the organizer sends, or from a
+ * signed 24-hour link on the guest's own page (`s.…`). No login: the
+ * unguessable link is the access, and it shows this one bus only.
  * A demo link shows the same page, but nothing is saved.
  */
 export default async function CaptainPage({ params }: { params: Promise<{ token: string }> }) {
@@ -29,7 +30,11 @@ export default async function CaptainPage({ params }: { params: Promise<{ token:
       <main className="mx-auto grid min-h-svh max-w-md place-items-center p-4">
         <div className="bg-card grid gap-2 rounded-xl border p-6 text-center">
           <h1 className="text-lg font-semibold">A link nem érvényes</h1>
-          <p className="text-muted-foreground text-sm">Lehet, hogy a szervező új linket készített. Kérd el tőle a frisset.</p>
+          <p className="text-muted-foreground text-sm">
+            {token.startsWith("s.")
+              ? "Ez a link 24 óráig érvényes. Lépj be újra a „Saját regisztrációm” oldalon, és nyisd meg onnan a buszkapitányi felületet, vagy használd az e-mailben kapott linket."
+              : "Lehet, hogy a szervező új linket készített. Kérd el tőle a frisset."}
+          </p>
         </div>
       </main>
     );
