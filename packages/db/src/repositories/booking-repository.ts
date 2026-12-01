@@ -150,6 +150,35 @@ export const bookingRepository = {
     ]).exec();
     return result[0]?.total ?? 0;
   },
+  /**
+   * The places an event's live bookings and waitlist offers really hold,
+   * split like the counters: `regular` mirrors soldGuestCount (guests
+   * minus VIP guests, plus places held for open waitlist offers), `vip`
+   * mirrors vipSoldCount. Test bookings and test waitlist entries hold
+   * nothing. Used to rebuild the counters, never to guard a sale.
+   */
+  async countHeldPlaces(eventId: string): Promise<{ regular: number; vip: number }> {
+    const id = new Types.ObjectId(eventId);
+    const [bookings] = await BookingModel.aggregate<{ guests: number; vip: number }>([
+      { $match: { eventId: id, status: { $in: ["pending", "checkout_started", "paid", "confirmed"] }, isTest: { $ne: true } } },
+      {
+        $group: {
+          _id: null,
+          guests: { $sum: { $ifNull: ["$guests", 0] } },
+          vip: { $sum: { $min: [{ $ifNull: ["$vipGuests", 0] }, { $ifNull: ["$guests", 0] }] } },
+        },
+      },
+    ]).exec();
+    const [held] = await BookingModel.db
+      .collection("tbookwaitlistentries")
+      .aggregate<{ held: number }>([
+        { $match: { eventId: id, status: "offered", isTest: { $ne: true } } },
+        { $group: { _id: null, held: { $sum: { $ifNull: ["$heldGuests", 0] } } } },
+      ])
+      .toArray();
+    const vip = bookings?.vip ?? 0;
+    return { regular: (bookings?.guests ?? 0) - vip + (held?.held ?? 0), vip };
+  },
   create(data: Partial<IBooking>): Promise<IBooking> {
     return BookingModel.create(data);
   },
@@ -179,10 +208,25 @@ export const bookingRepository = {
    * markPaidIfPending — the status transition itself is validated by the
    * service before this is called.
    */
-  markCancelled(bookingId: string, note: string | null): Promise<IBooking | null> {
-    return BookingModel.findByIdAndUpdate(
-      bookingId,
+  markCancelled(bookingId: string, note: string | null, from?: { status: IBooking["status"]; guests: number }): Promise<IBooking | null> {
+    // With `from` this is a CAS on the state the caller read: of two
+    // cancellations (or a cancel and a one-guest cancel) racing on the same
+    // booking only one wins, so its places are released only once.
+    return BookingModel.findOneAndUpdate(
+      from ? { _id: bookingId, status: from.status, guests: from.guests } : { _id: bookingId },
       { $set: { status: "cancelled", ...(note == null ? {} : { "customer.note": note }) } },
+      { returnDocument: "after" },
+    ).exec();
+  },
+  /**
+   * CAS: flips a still-unpaid booking (pending/checkout_started) to expired.
+   * Returns null when it was already paid, cancelled or expired meanwhile,
+   * so the caller releases its places only when this call made the change.
+   */
+  markExpiredIfUnpaid(bookingId: string): Promise<IBooking | null> {
+    return BookingModel.findOneAndUpdate(
+      { _id: bookingId, status: { $in: ["pending", "checkout_started"] } },
+      { $set: { status: "expired" } },
       { returnDocument: "after" },
     ).exec();
   },

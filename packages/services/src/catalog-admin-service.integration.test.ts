@@ -1,5 +1,5 @@
 import { MongoMemoryServer } from "mongodb-memory-server";
-import { EventGroupModel, EventModel, HotelModel, OrganizationModel, dbConnect, dbDisconnectAll } from "@tbook/db";
+import { BookingModel, EventGroupModel, EventModel, HotelModel, OrganizationModel, dbConnect, dbDisconnectAll } from "@tbook/db";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
   createEvent,
@@ -66,7 +66,7 @@ describe("catalog-admin-service", () => {
     await mongod?.stop();
   });
   beforeEach(async () => {
-    await Promise.all([EventModel.deleteMany({}), EventGroupModel.deleteMany({}), HotelModel.deleteMany({}), OrganizationModel.deleteMany({})]);
+    await Promise.all([EventModel.deleteMany({}), EventGroupModel.deleteMany({}), HotelModel.deleteMany({}), OrganizationModel.deleteMany({}), BookingModel.deleteMany({})]);
     orgId = String((await OrganizationModel.create({ name: "A", slug: "a", status: "active" }))._id);
     otherOrgId = String((await OrganizationModel.create({ name: "B", slug: "b", status: "active" }))._id);
   });
@@ -118,6 +118,22 @@ describe("catalog-admin-service", () => {
     const ok = await updateEvent(orgId, String(event._id), { ...eventInput(String(group._id)), capacity: 6, name: "Renamed" });
     expect(ok.name).toBe("Renamed");
     expect(ok.location.address).toBe("Budapest");
+  });
+
+  it("setting a cap on an event that had none recounts the guests already registered", async () => {
+    const { group } = await newGroup(orgId);
+    const event = await createEvent(orgId, { ...eventInput(String(group._id)), capacity: null });
+    // Bookings the counter never saw (made while the event had no cap, before it counted without one).
+    const booking = (status: string, guests: number, extra: Record<string, unknown> = {}) =>
+      BookingModel.collection.insertOne({ eventId: event._id, status, guests, ...extra });
+    await booking("paid", 3);
+    await booking("confirmed", 4, { vipGuests: 1 });
+    await booking("cancelled", 9);
+    await booking("paid", 5, { isTest: true });
+
+    await expect(updateEvent(orgId, String(event._id), { ...eventInput(String(group._id)), capacity: 5 })).rejects.toThrow(/6 entries already sold/);
+    await updateEvent(orgId, String(event._id), { ...eventInput(String(group._id)), capacity: 8 });
+    expect((await EventModel.findById(event._id))!.soldGuestCount).toBe(6);
   });
 
   it("saves the registration form, eligibility and price rules, and leaves them alone when an update omits them", async () => {

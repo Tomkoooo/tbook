@@ -1,6 +1,10 @@
 #!/usr/bin/env node
 /**
- * Reconciles `tbookevents.soldGuestCount` from the actual booking rows.
+ * Reconciles `tbookevents.soldGuestCount` and `vipSoldCount` from the
+ * actual booking rows. Both count guests (attendees), not bookings: a
+ * booking of 3 guests holds 3 places. VIP guests (`vipGuests`) sit in the
+ * VIP pool, the rest plus the places held for open waitlist offers in the
+ * regular one — the same split createPendingBooking reserves.
  *
  * Why this exists: the legacy plugin treated `soldGuestCount` as a
  * vestigial field and derived remaining capacity by aggregating
@@ -29,9 +33,10 @@
  *   --all-events       also reconcile events with no capacity cap (default:
  *                      only events where capacity is set, since those are
  *                      the only ones reserveCapacity consults)
+ *   --event=<id>       only this event (e.g. a read-only --dry-run check of one event)
  *   --uri=<mongodb://> override DATABASE_URL
  */
-import { MongoClient } from "mongodb";
+import { MongoClient, ObjectId } from "mongodb";
 
 /**
  * Statuses that hold a live capacity reservation. Mirrors the service
@@ -47,50 +52,74 @@ export const RESERVING_STATUSES = ["pending", "checkout_started", "paid", "confi
  * pending changes so both --dry-run and the real run share one code path
  * (and so the integration test can assert on the diff directly).
  */
-export async function computeBackfillChanges(db, { allEvents = false } = {}) {
+export async function computeBackfillChanges(db, { allEvents = false, eventId = null } = {}) {
   const events = db.collection("tbookevents");
   const bookings = db.collection("tbookbookings");
 
   // Only capacity-capped events matter to reserveCapacity; --all-events
   // widens it so the counter is accurate everywhere (useful for admin
   // dashboards that display it regardless of a cap).
-  const eventFilter = allEvents ? {} : { capacity: { $ne: null, $exists: true } };
-  const eventDocs = await events.find(eventFilter).project({ _id: 1, name: 1, capacity: 1, soldGuestCount: 1 }).toArray();
+  const eventFilter = eventId ? { _id: new ObjectId(eventId) } : allEvents ? {} : { capacity: { $ne: null, $exists: true } };
+  const eventDocs = await events.find(eventFilter).project({ _id: 1, name: 1, capacity: 1, soldGuestCount: 1, vipCapacity: 1, vipSoldCount: 1 }).toArray();
 
   // One grouped pass over the bookings rather than a query per event.
   const grouped = await bookings
     .aggregate([
       { $match: { status: { $in: RESERVING_STATUSES }, isTest: { $ne: true } } }, // test bookings (v1 X-TBook-Test) hold no capacity
-      { $group: { _id: "$eventId", total: { $sum: { $ifNull: ["$guests", 0] } } } },
+      {
+        $group: {
+          _id: "$eventId",
+          bookings: { $sum: 1 },
+          guests: { $sum: { $ifNull: ["$guests", 0] } },
+          vip: { $sum: { $min: [{ $ifNull: ["$vipGuests", 0] }, { $ifNull: ["$guests", 0] }] } },
+        },
+      },
     ])
     .toArray();
-  const actualByEventId = new Map(grouped.map((row) => [String(row._id), row.total]));
+  const byEventId = new Map(grouped.map((row) => [String(row._id), row]));
+  // Places held for a waitlist offer count as taken until it is accepted or lapses.
+  const holds = await db
+    .collection("tbookwaitlistentries")
+    .aggregate([
+      { $match: { status: "offered", isTest: { $ne: true } } },
+      { $group: { _id: "$eventId", held: { $sum: { $ifNull: ["$heldGuests", 0] } } } },
+    ])
+    .toArray();
+  const heldByEventId = new Map(holds.map((row) => [String(row._id), row.held]));
 
   const changes = [];
+  const report = [];
   for (const event of eventDocs) {
-    const actual = actualByEventId.get(String(event._id)) ?? 0;
+    const row = byEventId.get(String(event._id));
+    const vipActual = row?.vip ?? 0;
+    const held = heldByEventId.get(String(event._id)) ?? 0;
+    const actual = (row?.guests ?? 0) - vipActual + held;
     const stored = typeof event.soldGuestCount === "number" ? event.soldGuestCount : 0;
-    if (actual !== stored) changes.push({ event, stored, actual });
+    const vipStored = typeof event.vipSoldCount === "number" ? event.vipSoldCount : 0;
+    const line = { event, stored, actual, vipStored, vipActual, bookings: row?.bookings ?? 0, guests: row?.guests ?? 0, held };
+    report.push(line);
+    if (actual !== stored || vipActual !== vipStored) changes.push(line);
   }
-  return { examined: eventDocs.length, changes };
+  return { examined: eventDocs.length, changes, report };
 }
 
 /** Applies the diff. Returns the number of event documents modified. */
 export async function applyBackfillChanges(db, changes) {
   if (changes.length === 0) return 0;
-  const ops = changes.map(({ event, actual }) => ({
-    updateOne: { filter: { _id: event._id }, update: { $set: { soldGuestCount: actual } } },
+  const ops = changes.map(({ event, actual, vipActual }) => ({
+    updateOne: { filter: { _id: event._id }, update: { $set: { soldGuestCount: actual, vipSoldCount: vipActual } } },
   }));
   const written = await db.collection("tbookevents").bulkWrite(ops, { ordered: false });
   return written.modifiedCount;
 }
 
 function parseArgs(argv) {
-  const flags = { dryRun: false, allEvents: false, uri: process.env.DATABASE_URL };
+  const flags = { dryRun: false, allEvents: false, eventId: null, uri: process.env.DATABASE_URL };
   for (const arg of argv) {
     if (arg === "--dry-run") flags.dryRun = true;
     else if (arg === "--all-events") flags.allEvents = true;
     else if (arg.startsWith("--uri=")) flags.uri = arg.slice("--uri=".length);
+    else if (arg.startsWith("--event=")) flags.eventId = arg.slice("--event=".length);
     else {
       console.error(`Unknown argument: ${arg}`);
       process.exit(2);
@@ -100,7 +129,7 @@ function parseArgs(argv) {
 }
 
 async function main() {
-  const { dryRun, allEvents, uri } = parseArgs(process.argv.slice(2));
+  const { dryRun, allEvents, eventId, uri } = parseArgs(process.argv.slice(2));
   if (!uri) {
     console.error("DATABASE_URL is not set (or pass --uri=mongodb://host/tbook-admin)");
     process.exit(2);
@@ -110,15 +139,21 @@ async function main() {
   await client.connect();
   try {
     const db = client.db();
-    const { examined, changes } = await computeBackfillChanges(db, { allEvents });
+    const { examined, changes, report } = await computeBackfillChanges(db, { allEvents, eventId });
 
     console.log(`Events examined:   ${examined}${allEvents ? " (all)" : " (capacity-capped only)"}`);
     console.log(`Events to update:  ${changes.length}`);
 
-    for (const { event, stored, actual } of changes) {
+    for (const { event, stored, actual, vipStored, vipActual } of changes) {
       const cap = event.capacity == null ? "uncapped" : `cap ${event.capacity}`;
       const over = event.capacity != null && actual > event.capacity ? "  ** ALREADY OVER CAPACITY **" : "";
-      console.log(`  ${String(event._id)}  ${stored} -> ${actual}  (${cap})  ${event.name ?? "(unnamed)"}${over}`);
+      console.log(`  ${String(event._id)}  regular ${stored} -> ${actual}  (${cap})  VIP ${vipStored} -> ${vipActual}  ${event.name ?? "(unnamed)"}${over}`);
+    }
+    if (eventId) {
+      for (const r of report) {
+        console.log(`  ${String(r.event._id)}  ${r.bookings} live bookings, ${r.guests} guests (${r.vipActual} VIP), ${r.held} held for waitlist offers`);
+        console.log(`    regular: counter ${r.stored} / real ${r.actual} / cap ${r.event.capacity ?? "none"}   VIP: counter ${r.vipStored} / real ${r.vipActual} / cap ${r.event.vipCapacity ?? "none"}`);
+      }
     }
 
     if (changes.length === 0) {

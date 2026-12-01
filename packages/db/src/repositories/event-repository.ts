@@ -41,6 +41,15 @@ export const eventRepository = {
     return EventModel.findByIdAndUpdate(id, update, { returnDocument: "after" }).exec();
   },
   /**
+   * CAS on the counter: sets soldGuestCount only if it still holds
+   * `expected` (no reservation slipped in since it was read). False otherwise.
+   */
+  async setSoldGuestCountIf(eventId: string, expected: number, value: number): Promise<boolean> {
+    const filter = expected === 0 ? { _id: eventId, $or: [{ soldGuestCount: 0 }, { soldGuestCount: null }, { soldGuestCount: { $exists: false } }] } : { _id: eventId, soldGuestCount: expected };
+    const result = await EventModel.updateOne(filter, { $set: { soldGuestCount: value } }).exec();
+    return result.matchedCount === 1;
+  },
+  /**
    * Atomically reserves `guests` of capacity by incrementing soldGuestCount,
    * guarded by a capacity condition in the filter itself — single-document
    * writes are atomic in MongoDB, so this closes the legacy read-then-write

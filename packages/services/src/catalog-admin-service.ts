@@ -150,14 +150,34 @@ export async function createEvent(organizationId: string, input: AdminEventInput
   });
 }
 
+/**
+ * Rebuilds soldGuestCount from the event's live bookings and waitlist
+ * holds. CAS against the value read first, retried, so a reservation made
+ * meanwhile is not overwritten. Returns the count now stored.
+ */
+async function recountSoldGuests(eventId: string): Promise<number> {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const before = (await eventRepository.findById(eventId))?.soldGuestCount ?? 0;
+    const { regular } = await bookingRepository.countHeldPlaces(eventId);
+    if (regular === before || (await eventRepository.setSoldGuestCountIf(eventId, before, regular))) return regular;
+  }
+  throw ActionError.conflict("Registrations are coming in right now. Please save again.");
+}
+
 export async function updateEvent(organizationId: string, eventId: string, input: AdminEventInput): Promise<IEvent> {
   const existing = await getEventForOrg(organizationId, eventId);
   await getGroupForOrg(organizationId, input.groupId);
 
+  // An event that had no cap may carry guests the counter never saw
+  // (bookings made before the counter ran without a cap): rebuild it from
+  // the bookings before the new cap starts guarding sales.
+  let sold = existing.soldGuestCount ?? 0;
+  if (existing.capacity == null && input.capacity !== null) sold = await recountSoldGuests(eventId);
+
   // Shrinking capacity below what is already sold would leave the counter
   // pointing at an impossible state and silently block every later sale.
-  if (input.capacity !== null && input.capacity < existing.soldGuestCount) {
-    throw ActionError.validation(`Capacity can't be lower than the ${existing.soldGuestCount} entries already sold.`);
+  if (input.capacity !== null && input.capacity < sold) {
+    throw ActionError.validation(`Capacity can't be lower than the ${sold} entries already sold.`);
   }
 
   await assertDayPassEditAllowed(existing, input);

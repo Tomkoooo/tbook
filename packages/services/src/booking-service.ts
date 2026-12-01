@@ -501,7 +501,9 @@ async function buildPendingBooking(input: CreateBookingInput, opts: QuoteOptions
 
   let capacityReserved = false;
   let vipReserved = false;
-  if (event.capacity != null && generalCount > 0 && !dryRun && !isTest) {
+  // Counted even without a cap, so soldGuestCount is the real guest count
+  // when a cap is set later (reserveCapacity lets everything through at capacity: null).
+  if (generalCount > 0 && !dryRun && !isTest) {
     // The unchecked variant is a separate repository method, so an
     // over-capacity write can only happen when a caller explicitly asks.
     const reserved = opts?.allowOverCapacity
@@ -641,7 +643,7 @@ async function releaseBookingCapacity(booking: IBooking): Promise<void> {
   if (!event) return;
 
   const vipGuests = Math.min(booking.vipGuests ?? 0, booking.guests);
-  if (event.capacity != null && booking.guests - vipGuests > 0) {
+  if (booking.guests - vipGuests > 0) {
     await eventRepository.releaseCapacity(String(booking.eventId), booking.guests - vipGuests);
   }
   if (vipGuests > 0) await eventRepository.releaseVipCapacity(String(booking.eventId), vipGuests);
@@ -671,7 +673,11 @@ export async function expireBooking(bookingId: string): Promise<IBooking | null>
   if (!booking) return null;
   if (booking.status !== "pending" && booking.status !== "checkout_started") return booking;
 
-  const updated = await bookingRepository.updateById(bookingId, { status: "expired" });
+  // Only the call that actually flips the status releases the places: an
+  // expiry racing a payment or a second expiry must not release them again
+  // (that drove soldGuestCount below the real guest count → oversold events).
+  const updated = await bookingRepository.markExpiredIfUnpaid(bookingId);
+  if (!updated) return bookingRepository.findById(bookingId);
   await releaseBookingCapacity(booking);
   await releaseBookingExtensions(booking, "expired");
   return updated;
@@ -704,7 +710,14 @@ export async function cancelBooking(bookingId: string, opts: { reason?: string }
   // Append rather than overwrite — the guest's own checkout note is often
   // what explains the cancellation in the first place.
   const note = reason ? [booking.customer?.note, `[cancelled] ${reason}`].filter(Boolean).join("\n") : null;
-  const updated = await bookingRepository.markCancelled(bookingId, note);
+  // CAS on the status we read: a parallel cancel (double click, webhook +
+  // console) loses here instead of releasing the same places twice.
+  const updated = await bookingRepository.markCancelled(bookingId, note, { status: booking.status, guests: booking.guests });
+  if (!updated) {
+    const current = await bookingRepository.findById(bookingId);
+    if (current?.status === "cancelled") return current;
+    throw ActionError.conflict("The booking changed meanwhile. Please try again.");
+  }
 
   await releaseBookingCapacity(booking);
   await releaseBookingExtensions(booking, "cancelled");

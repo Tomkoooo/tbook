@@ -28,7 +28,7 @@ describe("backfill-sold-guest-count", () => {
   });
 
   beforeEach(async () => {
-    await Promise.all([db.collection("tbookevents").deleteMany({}), db.collection("tbookbookings").deleteMany({})]);
+    await Promise.all([db.collection("tbookevents").deleteMany({}), db.collection("tbookbookings").deleteMany({}), db.collection("tbookwaitlistentries").deleteMany({})]);
   });
 
   async function seedEvent(overrides: Record<string, unknown> = {}) {
@@ -37,8 +37,8 @@ describe("backfill-sold-guest-count", () => {
     return _id;
   }
 
-  async function seedBooking(eventId: ObjectId, status: string, guests: number) {
-    await db.collection("tbookbookings").insertOne({ eventId, status, guests });
+  async function seedBooking(eventId: ObjectId, status: string, guests: number, extra: Record<string, unknown> = {}) {
+    await db.collection("tbookbookings").insertOne({ eventId, status, guests, ...extra });
   }
 
   it("sums guests only for statuses that still hold a reservation", async () => {
@@ -117,5 +117,39 @@ describe("backfill-sold-guest-count", () => {
     const { examined, changes } = await computeBackfillChanges(db);
     expect(examined).toBe(1);
     expect(changes).toHaveLength(0);
+  });
+
+  it("counts guests, not bookings, and keeps VIP guests in their own pool", async () => {
+    const eventId = await seedEvent({ vipCapacity: 10, vipSoldCount: 0 });
+    await seedBooking(eventId, "paid", 3); // one booking, three guests
+    await seedBooking(eventId, "paid", 4, { vipGuests: 1 });
+    await seedBooking(eventId, "paid", 2, { isTest: true });
+
+    const { changes } = await computeBackfillChanges(db);
+    expect(changes[0]).toMatchObject({ actual: 6, vipActual: 1, bookings: 2, guests: 7 });
+    await applyBackfillChanges(db, changes);
+    const event = await db.collection("tbookevents").findOne({ _id: eventId });
+    expect(event).toMatchObject({ soldGuestCount: 6, vipSoldCount: 1 });
+  });
+
+  it("counts places held for open waitlist offers as taken", async () => {
+    const eventId = await seedEvent();
+    await seedBooking(eventId, "paid", 2);
+    await db.collection("tbookwaitlistentries").insertMany([
+      { eventId, status: "offered", heldGuests: 3 },
+      { eventId, status: "waiting", heldGuests: 0 },
+      { eventId, status: "offered", heldGuests: 5, isTest: true },
+    ]);
+    const { changes } = await computeBackfillChanges(db);
+    expect(changes[0].actual).toBe(5);
+  });
+
+  it("checks a single event with eventId", async () => {
+    const a = await seedEvent();
+    await seedEvent();
+    await seedBooking(a, "paid", 2);
+    const { examined, report } = await computeBackfillChanges(db, { eventId: String(a) });
+    expect(examined).toBe(1);
+    expect(report[0]).toMatchObject({ stored: 0, actual: 2 });
   });
 });

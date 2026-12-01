@@ -155,7 +155,16 @@ DATABASE_URL=mongodb://host/tbook-admin npm run backfill:capacity
 
 It is idempotent and safe to re-run (and should be re-run after any
 out-of-band booking edit made directly in the database). Pass
-`--all-events` to also reconcile events with no capacity cap.
+`--all-events` to also reconcile events with no capacity cap, or
+`--event=<id> --dry-run` to compare one event's counters with its real
+guest count without writing anything.
+
+The counters count **guests, not bookings**: a booking of 3 guests holds 3
+places. `soldGuestCount` = live (pending, checkout_started, paid, confirmed),
+non-test bookings' guests minus their VIP guests, plus the places held for
+open waitlist offers. `vipSoldCount` = their VIP guests. The app keeps
+`soldGuestCount` even for an event without a cap, and recounts it when a
+cap is first set.
 
 ## Managing registrations
 

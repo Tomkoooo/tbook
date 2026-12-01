@@ -287,7 +287,8 @@ export async function cancelBookingAttendee(bookingId: string, attendeeIndex: nu
 
   const remaining = attendees.filter((_, index) => index !== attendeeIndex);
   const updated = await BookingModel.findOneAndUpdate(
-    { _id: booking._id, guests: booking.guests },
+    // Status is part of the CAS: a booking cancelled meanwhile already gave all its places back.
+    { _id: booking._id, guests: booking.guests, status: booking.status },
     {
       $set: { attendees: remaining, guests: booking.guests - 1 },
       $push: { changeLog: entry, cancelledAttendees: { attendee: removed, cancelledAt: entry.at, cancelledBy: opts.by, reason: opts.reason ?? "" } },
@@ -299,10 +300,11 @@ export async function cancelBookingAttendee(bookingId: string, attendeeIndex: nu
   const event = await eventRepository.findById(String(booking.eventId));
   if (event && !booking.isTest) {
     const wasVip = (await vipAttendeeFlags(event, (booking.attendeeFieldSchema ?? []) as never, [removed]))[0] === true;
-    if (wasVip) {
+    // The VIP list may have changed since registration: only a booking that took VIP seats gives one back.
+    if (wasVip && (booking.vipGuests ?? 0) > 0) {
       await eventRepository.releaseVipCapacity(String(booking.eventId), 1);
       await BookingModel.updateOne({ _id: booking._id, vipGuests: { $gt: 0 } }, { $inc: { vipGuests: -1 } }).exec();
-    } else if (event.capacity != null) {
+    } else {
       await eventRepository.releaseCapacity(String(booking.eventId), 1);
     }
   }
