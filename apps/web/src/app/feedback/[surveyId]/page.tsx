@@ -2,7 +2,7 @@ import "@/lib/register-modules";
 import type { Metadata } from "next";
 import { ensureDbConnection } from "@tbook/db";
 import { feedback } from "@tbook/modules";
-import { SurveyForm } from "@/components/feedback/survey-form";
+import { SurveyForm, type SurveyFormAnswer } from "@/components/feedback/survey-form";
 import { submitFeedbackAction } from "./actions";
 
 export const dynamic = "force-dynamic";
@@ -25,7 +25,7 @@ export default async function FeedbackPage({ params, searchParams }: { params: P
     );
   }
 
-  async function submit(answers: Record<string, string | number>, code: string) {
+  async function submit(answers: Record<string, SurveyFormAnswer>, code: string) {
     "use server";
     return submitFeedbackAction(surveyId, token, code, answers);
   }

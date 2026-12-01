@@ -34,6 +34,7 @@ import { createEventEmail, setEventEmailTransporter } from "./event-emails/servi
 import { SurveyModel, SurveyRespondentModel, SurveyResponseModel } from "./feedback/model";
 import {
   createSurvey,
+  exportSurveyXlsx,
   getKiosk,
   getKioskForOrg,
   listOpenKiosks,
@@ -43,6 +44,7 @@ import {
   submitKioskForOrg,
   submitSurvey,
   surveyResults,
+  updateSurvey,
 } from "./feedback/service";
 import { cancelGuest, lookupGuest, updateGuest } from "./guest-portal/service";
 import { WaitlistEntryModel } from "./waitlist/model";
@@ -383,6 +385,79 @@ describe("guest features", () => {
     expect(results.questions[1]!.counts).toEqual([{ label: "Igen", count: 1 }, { label: "Nem", count: 0 }]);
     expect(results.questions[2]!.texts).toEqual(["Szuper volt"]);
     expect((await surveyResults(orgId, String(kiosk._id))).questions[0]!.average).toBe(4.5);
+  });
+
+  it("kiosk with a matrix and a labelled 1–10 scale: every row required, retries stored once, test answers left out, per-row results and export", async () => {
+    const columns = ["Teljesen", "Inkább igen", "Inkább nem", "Egyáltalán nem"];
+    const kiosk = await createSurvey(orgId, eventId, {
+      kind: "kiosk",
+      title: "Helyszíni kérdőív",
+      questions: [
+        { type: "matrix", label: "Mennyire vagy elégedett?", required: true, rows: ["Étel minősége", "Ital minősége", "DJ-k"], choices: columns },
+        { type: "rating", label: "Összességében?", required: true, scaleMax: 10, minLabel: "Egyáltalán nem", maxLabel: "Teljesen" },
+      ],
+    });
+    const [matrix, scale] = kiosk.questions;
+    expect(matrix!.rows.map((r) => r.label)).toEqual(["Étel minősége", "Ital minősége", "DJ-k"]);
+    expect(scale!.scaleMax).toBe(10);
+    await expect(
+      createSurvey(orgId, eventId, { kind: "kiosk", title: "x", questions: [{ type: "matrix", label: "M", rows: [], choices: columns }] }),
+    ).rejects.toThrow(/at least one row/);
+    await expect(createSurvey(orgId, eventId, { kind: "kiosk", title: "x", questions: [{ type: "rating", label: "R", scaleMax: 11 }] })).rejects.toThrow(/scale/);
+
+    const token = (await rotateKioskToken(orgId, String(kiosk._id))).split("/kiosk/")[1]!;
+    const public_ = (await getKiosk(token))!;
+    expect(public_.questions[1]).toMatchObject({ scaleMax: 10, minLabel: "Egyáltalán nem", maxLabel: "Teljesen" });
+    const [food, drink, dj] = matrix!.rows.map((r) => r.id);
+    const full = { [food!]: "Teljesen", [drink!]: "Inkább igen", [dj!]: "Teljesen" };
+
+    // Every row of a required matrix; values from the columns; the scale's own top.
+    await expect(submitKiosk(token, { [matrix!.id]: { [food!]: "Teljesen" }, [scale!.id]: 8 })).rejects.toThrow(/minden sorra.*Ital minősége/);
+    await expect(submitKiosk(token, { [matrix!.id]: { ...full, [dj!]: "Talán" }, [scale!.id]: 8 })).rejects.toThrow(/DJ-k/);
+    await expect(submitKiosk(token, { [matrix!.id]: full, [scale!.id]: 11 })).rejects.toThrow(/1–10/);
+
+    // A retry with the same clientId (lost reply, double tap) is stored once.
+    await submitKiosk(token, { [matrix!.id]: full, [scale!.id]: 10 }, { clientId: "abcdef0123456789" });
+    await submitKiosk(token, { [matrix!.id]: full, [scale!.id]: 10 }, { clientId: "abcdef0123456789" });
+    await Promise.all([
+      submitKiosk(token, { [matrix!.id]: { ...full, [food!]: "Inkább nem" }, [scale!.id]: 6 }, { clientId: "second-form-0001" }),
+      submitKiosk(token, { [matrix!.id]: { ...full, [food!]: "Inkább nem" }, [scale!.id]: 6 }, { clientId: "second-form-0001" }),
+    ]);
+    // A test answer (kiosk link with ?test=1) is stored but not counted.
+    await submitKiosk(token, { [matrix!.id]: full, [scale!.id]: 1 }, { clientId: "test-form-000001", test: true });
+    expect(await SurveyResponseModel.countDocuments({ surveyId: kiosk._id })).toBe(3);
+    expect((await SurveyModel.findById(kiosk._id))!.responseCount).toBe(2);
+
+    const results = await surveyResults(orgId, String(kiosk._id));
+    expect(results.total).toBe(2);
+    expect(results.testCount).toBe(1);
+    expect(results.questions[0]!.rows[0]).toMatchObject({ answered: 2, counts: [{ label: "Teljesen", count: 1 }, { label: "Inkább igen", count: 0 }, { label: "Inkább nem", count: 1 }, { label: "Egyáltalán nem", count: 0 }] });
+    expect(results.questions[0]!.rows[1]!.counts[1]).toEqual({ label: "Inkább igen", count: 2 });
+    expect(results.questions[1]!.average).toBe(8);
+    expect(results.questions[1]!.counts).toHaveLength(10);
+
+    // Renaming a row in place keeps its id, so its answers stay attached.
+    await updateSurvey(orgId, String(kiosk._id), {
+      kind: "kiosk",
+      title: "Helyszíni kérdőív",
+      questions: [
+        { id: matrix!.id, type: "matrix", label: matrix!.label, required: true, rows: [{ id: food, label: "Ételek minősége" }, "Ital minősége", "DJ-k"], choices: columns },
+        { id: scale!.id, type: "rating", label: scale!.label, required: true, scaleMax: 10 },
+      ],
+    });
+    const saved = (await SurveyModel.findById(kiosk._id))!.questions[0]!.rows;
+    expect(saved.map((r) => r.id)).toEqual([food, drink, dj]);
+
+    const { buffer } = await exportSurveyXlsx(orgId, String(kiosk._id));
+    const ExcelJS = (await import("exceljs")).default;
+    const book = new ExcelJS.Workbook();
+    await book.xlsx.load(buffer as unknown as ArrayBuffer);
+    const sheet = book.getWorksheet("Válaszok")!;
+    expect(sheet.rowCount).toBe(3);
+    expect(sheet.getRow(1).getCell(3).value).toBe("Mennyire vagy elégedett? – Ételek minősége");
+    expect(sheet.getRow(2).getCell(3).value).toBe("Teljesen");
+    expect(sheet.getRow(2).getCell(6).value).toBe(10);
+    expect(book.getWorksheet("Összesítés")!.rowCount).toBeGreaterThan(12);
   });
 
   it("the form starts with the ID: answers come from the data list, editable, and a registered ID returns no data", async () => {

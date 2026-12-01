@@ -14,6 +14,8 @@ export interface FeedbackActionResult {
   ok: boolean;
   message?: string;
   kioskUrl?: string;
+  /** PNG data URL of the kiosk link's QR code. */
+  kioskQr?: string;
 }
 
 function fail(error: unknown, label: string): FeedbackActionResult {
@@ -79,8 +81,9 @@ export async function rotateKioskLinkAction(surveyId: string): Promise<FeedbackA
   try {
     const { organizationId } = await requireOrgPermission("feedback:manage");
     const kioskUrl = await feedback.rotateKioskToken(organizationId, surveyId);
+    const kioskQr = await feedback.kioskQrDataUrl(kioskUrl);
     revalidatePath("/admin/events/[eventId]", "layout");
-    return { ok: true, kioskUrl, message: "New kiosk link created. The old one no longer works." };
+    return { ok: true, kioskUrl, kioskQr, message: "New kiosk link created. The old one no longer works." };
   } catch (error) {
     return fail(error, "rotateKioskLinkAction");
   }

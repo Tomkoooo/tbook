@@ -7,11 +7,13 @@ import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/empty-state";
 import { PageTitle } from "@/components/page-title";
 import { SectionCard } from "@/components/section-card";
+import { SimpleTable } from "@/components/simple-table";
 import { Stat } from "@/components/stat";
 import { requireAdminPage } from "@/lib/admin-page";
 import { eventPath } from "@/lib/event-routes";
 import { hasPermissionOrFallback } from "@/lib/permission-fallbacks";
 import { requireEvent, requireEventModule } from "@/lib/require-module";
+import { LiveRefresh } from "../../check-in/live-refresh";
 import { KioskLinkPanel, SurveyEditor } from "../survey-editor";
 
 export const dynamic = "force-dynamic";
@@ -22,20 +24,26 @@ export default async function SurveyPage({ params }: { params: Promise<{ eventId
   const event = await requireEvent(organizationId, eventId);
   const off = await requireEventModule(organizationId, event, FEEDBACK, "Feedback");
   if (off) return off;
-  const { survey, total, bySource, questions } = await feedback.surveyResults(organizationId, surveyId).catch((error) => {
+  const { survey, total, testCount, bySource, questions } = await feedback.surveyResults(organizationId, surveyId).catch((error) => {
     if (error instanceof ActionError) return notFound();
     throw error;
   });
   if (String(survey.eventId) !== eventId) notFound();
+  // One overall average only when every rating question uses the same scale.
   const ratings = questions.filter((q) => q.average != null);
-  const overall = ratings.length ? ratings.reduce((sum, q) => sum + q.average!, 0) / ratings.length : null;
+  const scales = new Set(ratings.map((q) => feedback.scaleMaxOf(q.question)));
+  const overall = ratings.length && scales.size === 1 ? ratings.reduce((sum, q) => sum + q.average!, 0) / ratings.length : null;
+  const overallMax = scales.size === 1 ? [...scales][0]! : feedback.RATING_MAX;
 
   return (
     <>
       <PageTitle
         back={{ href: eventPath(eventId, "feedback"), label: "Feedback" }}
         title={survey.title}
-        description={survey.kind === "kiosk" ? "Kiosk — anonymous taps at the venue" : "Survey — once per guest, stored anonymously"}
+        description={
+          (survey.kind === "kiosk" ? "Kiosk — anonymous answers at the venue" : "Survey — once per guest, stored anonymously") +
+          (survey.active ? "" : " · switched off (not open for answers)")
+        }
         actions={
           <>
             {survey.kind === "kiosk" && hasPermissionOrFallback(permissions, "feedback:kiosk") ? (
@@ -54,11 +62,13 @@ export default async function SurveyPage({ params }: { params: Promise<{ eventId
         }
       />
 
-      <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+      <LiveRefresh seconds={15} />
+      <div className="grid grid-cols-2 gap-4 sm:grid-cols-5">
         <Stat label="Answers" value={total} />
-        <Stat label="Average rating" value={overall == null ? "—" : `${overall.toFixed(2)} / ${feedback.RATING_MAX}`} />
+        <Stat label="Average rating" value={overall == null ? "—" : `${overall.toFixed(2)} / ${overallMax}`} />
         <Stat label="From the website / email" value={(bySource.survey ?? 0) + (bySource.api ?? 0)} />
         <Stat label="From the kiosk" value={bySource.kiosk ?? 0} />
+        <Stat label="Test answers (not counted)" value={testCount} />
       </div>
 
       <SectionCard title="Results">
@@ -77,6 +87,31 @@ export default async function SurveyPage({ params }: { params: Promise<{ eventId
                       {result.answered} answers
                     </p>
                   </div>
+                  {result.rows.length > 0 ? (
+                    <SimpleTable
+                      rows={result.rows}
+                      rowKey={(row) => row.row.id}
+                      caption={result.question.label}
+                      columns={[
+                        { key: "row", header: "Row", wrap: true, mobile: "title", cell: (row) => row.row.label },
+                        ...result.question.choices.map((choice, index) => ({
+                          key: `c${index}`,
+                          header: choice,
+                          align: "right" as const,
+                          cell: (row: (typeof result.rows)[number]) => {
+                            const count = row.counts[index]?.count ?? 0;
+                            return (
+                              <span className="tabular-nums">
+                                {count}
+                                {row.answered ? <span className="text-muted-foreground"> ({Math.round((count / row.answered) * 100)}%)</span> : null}
+                              </span>
+                            );
+                          },
+                        })),
+                        { key: "n", header: "Answers", align: "right" as const, cell: (row) => <span className="tabular-nums">{row.answered}</span> },
+                      ]}
+                    />
+                  ) : null}
                   {result.counts.length > 0 ? (
                     <div className="grid gap-1">
                       {result.counts.map((count) => (
@@ -128,7 +163,7 @@ export default async function SurveyPage({ params }: { params: Promise<{ eventId
             intro: survey.intro,
             thankYou: survey.thankYou,
             active: survey.active,
-            questions: survey.questions.map((q) => ({ id: q.id, type: q.type, label: q.label, required: q.required, choices: [...q.choices] })),
+            questions: survey.questions.map(feedback.publicQuestion),
           }}
         />
       </SectionCard>

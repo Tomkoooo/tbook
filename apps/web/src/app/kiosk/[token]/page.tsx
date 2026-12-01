@@ -3,15 +3,20 @@ import type { Metadata } from "next";
 import { ActionError } from "@tbook/actions";
 import { ensureDbConnection } from "@tbook/db";
 import { feedback } from "@tbook/modules";
-import { SurveyForm } from "@/components/feedback/survey-form";
+import { SurveyForm, type SurveyFormAnswer } from "@/components/feedback/survey-form";
 import { allowPublicAction } from "@/lib/public-rate-limit";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Értékelés", robots: { index: false, follow: false } };
 
-/** The venue tablet: anonymous tap-to-rate, resets after each answer. The link is the access. */
-export default async function KioskPage({ params }: { params: Promise<{ token: string }> }) {
+/**
+ * The venue tablet (or a hostess's tablet carried round the guests):
+ * anonymous answers, resets after each one. The link is the access;
+ * `?test=1` stores test answers (left out of results and exports).
+ */
+export default async function KioskPage({ params, searchParams }: { params: Promise<{ token: string }>; searchParams: Promise<{ test?: string }> }) {
   const { token } = await params;
+  const testMode = (await searchParams).test === "1";
   await ensureDbConnection();
   const survey = await feedback.getKiosk(token);
 
@@ -23,13 +28,13 @@ export default async function KioskPage({ params }: { params: Promise<{ token: s
     );
   }
 
-  async function submit(answers: Record<string, string | number>) {
+  async function submit(answers: Record<string, SurveyFormAnswer>, _code: string, meta: { clientId: string }) {
     "use server";
     try {
       // A shared tablet sends from one address; allow a busy queue.
       if (!(await allowPublicAction("kiosk", 120))) return { ok: false, message: "Egy pillanat, próbáld újra." };
       await ensureDbConnection();
-      await feedback.submitKiosk(token, answers);
+      await feedback.submitKiosk(token, answers, { clientId: meta?.clientId, test: testMode });
       return { ok: true };
     } catch (error) {
       if (error instanceof ActionError) return { ok: false, message: error.message };
@@ -45,7 +50,16 @@ export default async function KioskPage({ params }: { params: Promise<{ token: s
         <h1 className="text-4xl font-semibold">{survey.title}</h1>
         {survey.intro ? <p className="text-muted-foreground text-xl whitespace-pre-line">{survey.intro}</p> : null}
       </header>
-      <SurveyForm questions={survey.questions} ratingMax={survey.ratingMax} mode="kiosk" needsCode={false} thankYou={survey.thankYou} submit={submit} />
+      <SurveyForm
+        questions={survey.questions}
+        ratingMax={survey.ratingMax}
+        mode="kiosk"
+        needsCode={false}
+        thankYou={survey.thankYou}
+        submit={submit}
+        storageKey={survey.id}
+        testMode={testMode}
+      />
     </main>
   );
 }

@@ -123,8 +123,15 @@ a valid preview key the header is ignored (a normal request). With it:
 | POST | `/waitlist/join` | group | Module `waitlist`: `{ eventId, guests?, customer, attendees, returnBaseUrl? }` with the same answers as a booking: `{ entryId, position }`, and emails the "joined" notice with the position. 409 `not_full` while places are left, 409 `duplicate` when the email or an ID is already waiting, 409 `duplicate_field` when an ID is already registered |
 | POST | `/waitlist/status` | group | `{ eventId, code }` (any identifying answer, e.g. employee ID, of anyone in an open entry) → `{ entry: { status, position, guests, names, createdAt, offerExpiresAt } }`; 404 when none. 20/min |
 | POST | `/waitlist/leave` | group | `{ eventId, code }` → `{ left: true }`: the entry is removed, a held place goes to the next in line. 404 when none. 10/min |
-| GET | `/surveys?eventId=` | group | Module `feedback`: the event's open surveys `{ surveys: [{ id, title, intro, questions, ratingMax }] }` |
+| GET | `/surveys?eventId=` | group | Module `feedback`: the event's open surveys `{ surveys: [{ id, title, intro, questions, ratingMax }] }`. Each question: `{ id, type, label, required, choices, rows, scaleMax, minLabel, maxLabel }` (see below) |
 | POST | `/surveys/{surveyId}/responses` | group | `{ code \| token, answers: { questionId: value } }`: once per guest (409 `already_answered`), stored without identity |
+
+Survey question types (added fields are additive; old clients that only know `rating`/`choice`/`text` should skip unknown types):
+
+- `rating`: answer an integer `1..scaleMax` (`scaleMax` defaults to `ratingMax`, 5; up to 10). `minLabel` / `maxLabel`: optional meaning of 1 and of `scaleMax` (e.g. "Egyáltalán nem" / "Teljesen").
+- `choice`: answer one of `choices`.
+- `matrix`: `rows: [{ id, label }]`, each answered with one of `choices` (the columns). Answer `{ rowId: column }`; when `required`, every row.
+- `text`: free text (surveys only; a kiosk is tap-only).
 
 `GET /events/{eventId}` also returns these added fields:
 

@@ -10,7 +10,7 @@ export async function submitFeedbackAction(
   surveyId: string,
   token: string,
   code: string,
-  answers: Record<string, string | number>,
+  answers: Record<string, unknown>,
 ): Promise<{ ok: boolean; message?: string }> {
   try {
     if (!(await allowPublicAction("feedback", 10))) return { ok: false, message: "Túl sok próbálkozás, várj egy percet." };

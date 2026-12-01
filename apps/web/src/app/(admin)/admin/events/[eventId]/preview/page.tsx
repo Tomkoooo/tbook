@@ -191,7 +191,7 @@ async function KioskView(eventId: string, surveyId: string | undefined, href: (k
           {survey.intro ? <p className="text-muted-foreground text-lg whitespace-pre-line">{survey.intro}</p> : null}
         </header>
         <SurveyForm
-          questions={survey.questions.map((q) => ({ id: q.id, type: q.type, label: q.label, required: q.required, choices: [...q.choices] }))}
+          questions={survey.questions.map(feedback.publicQuestion)}
           ratingMax={feedback.RATING_MAX}
           mode={survey.kind === "kiosk" ? "kiosk" : "survey"}
           needsCode={false}

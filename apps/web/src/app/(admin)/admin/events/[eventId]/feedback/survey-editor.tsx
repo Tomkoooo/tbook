@@ -9,12 +9,21 @@ import { CheckboxField, FormField, NativeSelect } from "@/components/form-bits";
 import { Notice } from "@/components/notice";
 import { deleteSurveyAction, rotateKioskLinkAction, saveSurveyAction, type FeedbackActionResult } from "./actions";
 
+type QuestionKind = "rating" | "choice" | "matrix" | "text";
+
 interface QuestionRow {
   id?: string;
-  type: "rating" | "choice" | "text";
+  type: QuestionKind;
   label: string;
   required: boolean;
   choices: string;
+  /** matrix: one row per line. */
+  rows: string;
+  /** matrix: the saved rows, so an edited label keeps its row id (and answers). */
+  savedRows: Array<{ id: string; label: string }>;
+  scaleMax: string;
+  minLabel: string;
+  maxLabel: string;
 }
 
 export interface SurveyEditorValue {
@@ -24,15 +33,51 @@ export interface SurveyEditorValue {
   intro: string;
   thankYou: string;
   active: boolean;
-  questions: Array<{ id: string; type: "rating" | "choice" | "text"; label: string; required: boolean; choices: string[] }>;
+  questions: Array<{
+    id: string;
+    type: QuestionKind;
+    label: string;
+    required: boolean;
+    choices: string[];
+    rows: Array<{ id: string; label: string }>;
+    scaleMax: number;
+    minLabel: string;
+    maxLabel: string;
+  }>;
+}
+
+const SCALE_OPTIONS = [2, 3, 4, 5, 6, 7, 8, 9, 10];
+
+const emptyRow = (required: boolean): QuestionRow => ({ type: "rating", label: "", required, choices: "", rows: "", savedRows: [], scaleMax: "5", minLabel: "", maxLabel: "" });
+
+/** Matrix rows with ids: the same label keeps its id; a line edited in place keeps the id of the row that was there. */
+function rowsWithIds(text: string, saved: Array<{ id: string; label: string }>): Array<{ id?: string; label: string }> {
+  const labels = text.split("\n").map((line) => line.trim()).filter(Boolean);
+  return labels.map((label, index) => {
+    const same = saved.find((row) => row.label === label);
+    if (same) return { id: same.id, label };
+    const there = saved[index];
+    return there && !labels.includes(there.label) ? { id: there.id, label } : { label };
+  });
 }
 
 export function SurveyEditor({ eventId, value }: { eventId: string; value: SurveyEditorValue }) {
   const [kind, setKind] = useState(value.kind);
   const [rows, setRows] = useState<QuestionRow[]>(
     value.questions.length > 0
-      ? value.questions.map((q) => ({ ...q, choices: q.choices.join(", ") }))
-      : [{ type: "rating", label: "", required: true, choices: "" }],
+      ? value.questions.map((q) => ({
+          id: q.id,
+          type: q.type,
+          label: q.label,
+          required: q.required,
+          choices: q.choices.join(", "),
+          rows: q.rows.map((row) => row.label).join("\n"),
+          savedRows: q.rows,
+          scaleMax: String(q.scaleMax || 5),
+          minLabel: q.minLabel,
+          maxLabel: q.maxLabel,
+        }))
+      : [emptyRow(true)],
   );
   const [state, action, pending] = useActionState(
     (prev: FeedbackActionResult | null, form: FormData) => saveSurveyAction(value.id, eventId, prev, form),
@@ -40,7 +85,17 @@ export function SurveyEditor({ eventId, value }: { eventId: string; value: Surve
   );
   const update = (index: number, patch: Partial<QuestionRow>) => setRows((current) => current.map((row, i) => (i === index ? { ...row, ...patch } : row)));
   const serialized = JSON.stringify(
-    rows.map((row) => ({ id: row.id, type: row.type, label: row.label, required: row.required, choices: row.choices.split(",").map((c) => c.trim()).filter(Boolean) })),
+    rows.map((row) => ({
+      id: row.id,
+      type: row.type,
+      label: row.label,
+      required: row.required,
+      choices: row.choices.split(",").map((c) => c.trim()).filter(Boolean),
+      rows: row.type === "matrix" ? rowsWithIds(row.rows, row.savedRows) : [],
+      scaleMax: row.type === "rating" ? Number(row.scaleMax) : undefined,
+      minLabel: row.type === "rating" ? row.minLabel : "",
+      maxLabel: row.type === "rating" ? row.maxLabel : "",
+    })),
   );
 
   return (
@@ -71,8 +126,9 @@ export function SurveyEditor({ eventId, value }: { eventId: string; value: Surve
           <div key={index} className="grid gap-3 rounded-lg border p-3 sm:grid-cols-[10rem_1fr_auto] sm:items-end">
             <FormField label="Type" htmlFor={`q-type-${index}`}>
               <NativeSelect id={`q-type-${index}`} value={row.type} onChange={(e) => update(index, { type: e.target.value as QuestionRow["type"] })}>
-                <option value="rating">Rating 1–5</option>
+                <option value="rating">Rating scale</option>
                 <option value="choice">Choice</option>
+                <option value="matrix">Matrix (rows × one answer)</option>
                 {kind === "survey" ? <option value="text">Text</option> : null}
               </NativeSelect>
             </FormField>
@@ -87,13 +143,47 @@ export function SurveyEditor({ eventId, value }: { eventId: string; value: Surve
                 <Input id={`q-choices-${index}`} value={row.choices} onChange={(e) => update(index, { choices: e.target.value })} />
               </FormField>
             ) : null}
+            {row.type === "matrix" ? (
+              <>
+                <FormField label="Rows (one per line)" htmlFor={`q-rows-${index}`} className="sm:col-span-3" hint="Each row is answered with one of the columns.">
+                  <Textarea id={`q-rows-${index}`} rows={5} value={row.rows} onChange={(e) => update(index, { rows: e.target.value })} />
+                </FormField>
+                <FormField label="Columns (comma-separated)" htmlFor={`q-choices-${index}`} className="sm:col-span-3">
+                  <Input
+                    id={`q-choices-${index}`}
+                    value={row.choices}
+                    placeholder="Teljesen, Inkább igen, Inkább nem, Egyáltalán nem"
+                    onChange={(e) => update(index, { choices: e.target.value })}
+                  />
+                </FormField>
+              </>
+            ) : null}
+            {row.type === "rating" ? (
+              <div className="grid gap-3 sm:col-span-3 sm:grid-cols-[8rem_1fr_1fr]">
+                <FormField label="Scale 1 to" htmlFor={`q-scale-${index}`}>
+                  <NativeSelect id={`q-scale-${index}`} value={row.scaleMax} onChange={(e) => update(index, { scaleMax: e.target.value })}>
+                    {SCALE_OPTIONS.map((n) => (
+                      <option key={n} value={String(n)}>
+                        {n}
+                      </option>
+                    ))}
+                  </NativeSelect>
+                </FormField>
+                <FormField label="Label of 1 (optional)" htmlFor={`q-min-${index}`}>
+                  <Input id={`q-min-${index}`} value={row.minLabel} placeholder="Egyáltalán nem" onChange={(e) => update(index, { minLabel: e.target.value })} />
+                </FormField>
+                <FormField label={`Label of ${row.scaleMax} (optional)`} htmlFor={`q-max-${index}`}>
+                  <Input id={`q-max-${index}`} value={row.maxLabel} placeholder="Teljesen" onChange={(e) => update(index, { maxLabel: e.target.value })} />
+                </FormField>
+              </div>
+            ) : null}
             <div className="sm:col-span-3">
-              <CheckboxField name={`q-required-${index}`} label="Required" checked={row.required} onCheckedChange={(checked) => update(index, { required: checked })} />
+              <CheckboxField name={`q-required-${index}`} label={row.type === "matrix" ? "Required (every row)" : "Required"} checked={row.required} onCheckedChange={(checked) => update(index, { required: checked })} />
             </div>
           </div>
         ))}
         <div>
-          <Button type="button" variant="outline" onClick={() => setRows((current) => [...current, { type: "rating", label: "", required: false, choices: "" }])}>
+          <Button type="button" variant="outline" onClick={() => setRows((current) => [...current, emptyRow(false)])}>
             <Plus /> Add question
           </Button>
         </div>
@@ -139,11 +229,24 @@ export function KioskLinkPanel({ surveyId, hint }: { surveyId: string; hint: str
   return (
     <div className="grid gap-3">
       <p className="text-muted-foreground text-sm">
-        {hint ? `A kiosk link exists (…${hint}). Creating a new one switches the old one off.` : "No kiosk link yet. Create one and open it on the venue tablet."}
+        {hint
+          ? `A kiosk link exists (…${hint}). Creating a new one switches the old one off.`
+          : "No kiosk link yet. Create one and open it on the venue tablets (scan the QR code). No sign-in is needed: the link is the access, so share it only with the people at the tablets."}
       </p>
       {result?.kioskUrl ? (
-        <Notice tone="success">
-          Open this on the tablet (shown once): <span className="font-mono break-all">{result.kioskUrl}</span>
+        <Notice tone="success" title="Open this on the tablets (shown once, save it now)">
+          <div className="grid gap-3">
+            <span className="font-mono break-all">{result.kioskUrl}</span>
+            {result.kioskQr ? (
+              // A data: URL generated on the server; next/image adds nothing here.
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={result.kioskQr} alt="QR code of the kiosk link" className="bg-card size-48 rounded-md border p-2" />
+            ) : null}
+            <span>
+              Test first: <span className="font-mono break-all">{result.kioskUrl}?test=1</span> — answers sent there are marked as test and left out of the
+              results.
+            </span>
+          </div>
         </Notice>
       ) : result?.message && !result.ok ? (
         <Notice tone="danger">{result.message}</Notice>
