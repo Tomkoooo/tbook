@@ -21,6 +21,6 @@ export async function POST(request: Request) {
     const { groupId, preview } = await requireApiKeyGroup(request);
     enforceV1RateLimit(request, "t-book:guest", 20);
     const { eventId, code } = await readGuestBody(request);
-    return { guest: await guestPortal.lookupGuest(eventId, code, groupId, { preview, captainBaseUrl: await appBaseUrl() }) };
+    return { guest: await guestPortal.lookupGuest(eventId, code, groupId, { preview, captainBaseUrl: await appBaseUrl(request) }) };
   });
 }
