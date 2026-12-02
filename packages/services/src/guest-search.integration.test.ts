@@ -114,7 +114,7 @@ describe("finding guests inside other people's bookings", () => {
         expect(result.total, search).toBe(1);
         expect(result.bookings[0]!.customer.name, search).toBe("Borics László");
         expect(result.searchMatches[String(result.bookings[0]!._id)], search).toEqual([
-          { attendeeIndex: 1, name: "Megyeri Zoltán", registrationNumber: "WT50-HNEG", ticketStatus: "active" },
+          { attendeeIndex: 1, name: "Megyeri Zoltán", registrationNumber: "WT50-HNEG", ticketStatus: "active", tags: [], matchedBy: ["search"] },
         ]);
       }
     });

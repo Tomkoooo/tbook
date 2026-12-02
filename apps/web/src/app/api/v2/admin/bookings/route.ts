@@ -18,9 +18,11 @@ export async function GET(request: Request) {
     const result = await listBookingsForOrg(organizationId, query);
 
     return {
-      // `matchedAttendees` (added): with a search, the guests of this booking the search found.
+      // `matchedAttendees` (added): with a search or a guest filter (tag, checkIn), the guests of this booking it found.
       data: result.bookings.map((booking) => ({ ...toBookingListItem(booking), matchedAttendees: result.searchMatches[String(booking._id)] ?? [] })),
       meta: {
+        // Added: the guests behind the counts (with tag/checkIn: the guests who satisfy it, and how many bookings hold them).
+        guestTotals: result.guestTotals,
         page: result.page,
         pageSize: result.pageSize,
         total: result.total,

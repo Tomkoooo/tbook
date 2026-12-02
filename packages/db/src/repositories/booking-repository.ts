@@ -276,6 +276,10 @@ export const bookingRepository = {
   countInScope(scope: BookingScope, filter: BookingListFilter = {}): Promise<number> {
     return BookingModel.countDocuments(buildBookingQuery(scope, filter)).exec();
   },
+  /** Ids of every booking the filter matches, test bookings left out like the statistics — for counting their guests. */
+  async statisticIdsInScope(scope: BookingScope, filter: BookingListFilter = {}): Promise<Types.ObjectId[]> {
+    return (await BookingModel.distinct("_id", buildBookingQuery(scope, withoutTests(filter))).exec()) as Types.ObjectId[];
+  },
   /**
    * Org-scoped single-booking read. Returns null rather than throwing for a
    * booking in another org, so the action layer can answer 404 and avoid

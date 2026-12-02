@@ -1,5 +1,5 @@
-import { BookingModel, VoucherModel, eventGroupRepository, eventRepository } from "@tbook/db";
-import { isCheckboxChecked } from "@tbook/domain";
+import { BookingModel, GuestTagRuleModel, VoucherModel, eventGroupRepository, eventRepository } from "@tbook/db";
+import { isCheckboxChecked, normalizeUniqueValue } from "@tbook/domain";
 import { buildWordSearchFilter, type AttendeeFieldDef } from "@tbook/schemas";
 import { ActionError } from "@tbook/actions";
 
@@ -46,6 +46,10 @@ export interface AttendeeRow {
   checkedInAt: string | null;
   tags: string[];
   buyer: string;
+  /** The booking this guest is in: its registration number, the guest's 1-based position and how many guests it holds. */
+  bookingRegistrationNumber: string;
+  position: number;
+  guestsInBooking: number;
   answers: Record<string, string>;
 }
 
@@ -59,6 +63,8 @@ export interface AttendeeBreakdown {
 export interface AttendeeListResult {
   rows: AttendeeRow[];
   total: number;
+  /** How many bookings the matching guests are in — so the page can say "N guests in M bookings". */
+  bookings: number;
   checkedIn: number;
   breakdowns: AttendeeBreakdown[];
   fields: AttendeeFieldOption[];
@@ -126,7 +132,7 @@ export async function listAttendeesForOrg(organizationId: string, query: Attende
   const pageSize = Math.min(Math.max(query.pageSize ?? 25, 1), MAX_PAGE_SIZE);
   const page = Math.max(query.page ?? 1, 1);
 
-  const [vouchers, total, checkedIn, scan, allTags] = await Promise.all([
+  const [vouchers, total, checkedIn, scan, allTags, bookingIds] = await Promise.all([
     VoucherModel.find(filter)
       .sort({ [sortKey]: direction, _id: 1 })
       .collation({ locale: "hu", numericOrdering: true })
@@ -138,10 +144,11 @@ export async function listAttendeesForOrg(organizationId: string, query: Attende
     VoucherModel.countDocuments({ $and: [...and, { status: "checked_in" }] }).exec(),
     query.withBreakdown === false ? Promise.resolve([]) : VoucherModel.find(filter, { attendeeFields: 1 }).limit(BREAKDOWN_SCAN_LIMIT).lean().exec(),
     VoucherModel.distinct("tags", { eventId: { $in: eventIds } }).exec() as Promise<string[]>,
+    VoucherModel.distinct("bookingId", filter).exec(),
   ]);
 
-  const bookings = await BookingModel.find({ _id: { $in: [...new Set(vouchers.map((voucher) => String(voucher.bookingId)))] } }, { customer: 1 }).lean().exec();
-  const buyerOf = new Map(bookings.map((booking) => [String(booking._id), booking.customer?.name ?? ""]));
+  const bookings = await BookingModel.find({ _id: { $in: [...new Set(vouchers.map((voucher) => String(voucher.bookingId)))] } }, { customer: 1, registrationNumber: 1, guests: 1, attendees: 1 }).lean().exec();
+  const bookingOf = new Map(bookings.map((booking) => [String(booking._id), booking]));
 
   const answerText = (field: AttendeeFieldOption | undefined, raw: unknown): string => {
     if (raw === null || raw === undefined || raw === "") return "";
@@ -164,7 +171,10 @@ export async function listAttendeesForOrg(organizationId: string, query: Attende
       status: voucher.status === "checked_in" ? "checked_in" : "active",
       checkedInAt: voucher.checkedInAt ? new Date(voucher.checkedInAt).toISOString() : null,
       tags: voucher.tags ?? [],
-      buyer: buyerOf.get(String(voucher.bookingId)) ?? "",
+      buyer: bookingOf.get(String(voucher.bookingId))?.customer?.name ?? "",
+      bookingRegistrationNumber: bookingOf.get(String(voucher.bookingId))?.registrationNumber ?? "",
+      position: voucher.attendeeIndex + 1,
+      guestsInBooking: Math.max(bookingOf.get(String(voucher.bookingId))?.attendees?.length ?? 0, bookingOf.get(String(voucher.bookingId))?.guests ?? 0, 1),
       answers,
     };
   });
@@ -197,10 +207,67 @@ export async function listAttendeesForOrg(organizationId: string, query: Attende
   return {
     rows,
     total,
+    bookings: bookingIds.length,
     checkedIn,
     breakdowns,
     fields,
     events: scoped.map((event) => ({ id: String(event._id), name: event.name })),
     tags: allTags.filter(Boolean).sort((a, b) => a.localeCompare(b, "hu")),
+  };
+}
+
+export interface GuestTagAudit {
+  tag: string;
+  /** The identifying question the tag list matches on (e.g. "Törzsszám"), or null when the event has none. */
+  identifierLabel: string | null;
+  /** Rows of the imported tag list (one per identifying value) that give this tag. */
+  ruleCount: number;
+  /** Every guest with a ticket carrying the tag, and the tag-list value that tagged them (null: tagged by hand or on another answer). */
+  tagged: Array<{ voucherId: string; bookingId: string; name: string; registrationNumber: string; position: number; identifier: string; ruleValue: string | null }>;
+  /** Tag-list values no registered guest answered — not registered yet, or registered with a different ID. */
+  waiting: string[];
+}
+
+/**
+ * Why guests carry a tag: matches the event's tag list (imported rows keyed by
+ * an identifying answer such as the employee ID) against the guests holding
+ * a ticket. Shows which row tagged whom, which guests got the tag some other
+ * way, and which rows are still waiting for a guest — the usual cause of
+ * "62 on the list, 55 tagged" is a row whose ID differs from what the guest
+ * typed. Read-only. Another organization's event is a 404.
+ */
+export async function auditGuestTag(organizationId: string, eventId: string, tag: string): Promise<GuestTagAudit> {
+  const event = (await orgEvents(organizationId)).find((candidate) => String(candidate._id) === eventId);
+  if (!event) throw ActionError.notFound("Event not found");
+  const identifierFields = (event.attendeeFieldSchema ?? []).filter((field) => field.identifier || field.unique);
+  const [rules, tagged, live] = await Promise.all([
+    GuestTagRuleModel.find({ eventId, tags: tag }, { value: 1 }).lean().exec(),
+    VoucherModel.find({ eventId, tags: tag, status: { $ne: "void" }, attendeeIndex: { $gte: 0 } }, { bookingId: 1, attendeeIndex: 1, displayName: 1, registrationNumber: 1, attendeeFields: 1 })
+      .sort({ displayName: 1 })
+      .collation({ locale: "hu" })
+      .lean()
+      .exec(),
+    VoucherModel.find({ eventId, status: { $ne: "void" }, attendeeIndex: { $gte: 0 } }, { attendeeFields: 1 }).lean().exec(),
+  ]);
+  const ruleValues = new Set(rules.map((rule) => rule.value));
+  const identifiersOf = (fields: unknown) => identifierFields.map((field) => normalizeUniqueValue(((fields ?? {}) as Record<string, unknown>)[field.key] as never)).filter(Boolean);
+  const registered = new Set(live.flatMap((voucher) => identifiersOf(voucher.attendeeFields)));
+  return {
+    tag,
+    identifierLabel: identifierFields[0]?.label ?? null,
+    ruleCount: rules.length,
+    tagged: tagged.map((voucher) => {
+      const values = identifiersOf(voucher.attendeeFields);
+      return {
+        voucherId: String(voucher._id),
+        bookingId: String(voucher.bookingId),
+        name: voucher.displayName,
+        registrationNumber: voucher.registrationNumber ?? "",
+        position: voucher.attendeeIndex + 1,
+        identifier: values.join(", "),
+        ruleValue: values.find((value) => ruleValues.has(value)) ?? null,
+      };
+    }),
+    waiting: [...ruleValues].filter((value) => !registered.has(value)).sort((a, b) => a.localeCompare(b, "hu", { numeric: true })),
   };
 }

@@ -73,6 +73,20 @@ export function AttendeesTable({
                 ),
               exportValue: (row) => row.tags.join(", "),
             };
+          case "buyer":
+            return {
+              ...column,
+              render: (_value, row) => (
+                <div className="min-w-0 text-xs">
+                  <div className="text-foreground tabular-nums">{row.bookingRegistrationNumber || "–"}</div>
+                  <div className="whitespace-nowrap">
+                    {row.guestsInBooking > 1 ? `guest ${row.position} of ${row.guestsInBooking}` : "single guest"}
+                    {row.position > 1 && row.buyer ? ` · booked by ${row.buyer}` : ""}
+                  </div>
+                </div>
+              ),
+              exportValue: (row) => `${row.bookingRegistrationNumber} · guest ${row.position}/${row.guestsInBooking} · ${row.buyer}`,
+            };
           case "open":
             return {
               ...column,

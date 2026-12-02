@@ -61,8 +61,15 @@ export function BookingsTable({
                   <div className="text-muted-foreground truncate text-xs">{row.customerEmail === WALK_IN_CUSTOMER_EMAIL ? "walk-in · printed receipt" : row.customerEmail}</div>
                   {row.matches.map((match) => (
                     <div key={match.position} className="mt-1 flex flex-wrap items-center gap-1 text-xs">
-                      <span className="text-muted-foreground">Match:</span>
+                      <span className="text-muted-foreground">{match.byFilter ? "Guest:" : "Match:"}</span>
                       <span className="font-medium">{match.name}</span>
+                      {match.byFilter
+                        ? match.tags.map((tag) => (
+                            <Badge key={tag} variant="note">
+                              {tag}
+                            </Badge>
+                          ))
+                        : null}
                       <span className="text-muted-foreground">
                         – {ordinal(match.position)} guest{match.position > 1 ? `, booked by ${row.customerName}` : ""}
                         {match.registrationNumber ? ` · ${match.registrationNumber}` : ""}

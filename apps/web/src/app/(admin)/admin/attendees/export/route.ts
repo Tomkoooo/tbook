@@ -26,13 +26,13 @@ export async function GET(request: Request) {
     const columns = attendeeColumns({ eventPreset: Boolean(eventId), groups: options.groups, events: options.events, tags: options.tags, fields: probe.fields });
     const { filter } = attendeeQueryFromParams(params, columns as never, undefined, eventId);
 
-    const header = ["Guest", "Reg. no.", "Event", ...probe.fields.map((field) => field.label), "Door", "Checked in at", "Tags", "Booked by"];
+    const header = ["Guest", "Reg. no.", "Event", ...probe.fields.map((field) => field.label), "Door", "Checked in at", "Tags", "Booked by", "Booking reg. no.", "Guest no."];
     const lines = [header.map(csv).join(",")];
     for (let page = 1; page <= MAX_PAGES; page += 1) {
       const result = await listAttendeesForOrg(organizationId, { ...filter, page, pageSize: PAGE, withBreakdown: false });
       for (const row of result.rows) {
         lines.push(
-          [row.name, row.registrationNumber, row.eventName, ...probe.fields.map((field) => row.answers[field.key] ?? ""), row.status === "checked_in" ? "Checked in" : "Expected", row.checkedInAt ?? "", row.tags.join(", "), row.buyer]
+          [row.name, row.registrationNumber, row.eventName, ...probe.fields.map((field) => row.answers[field.key] ?? ""), row.status === "checked_in" ? "Checked in" : "Expected", row.checkedInAt ?? "", row.tags.join(", "), row.buyer, row.bookingRegistrationNumber, `${row.position}/${row.guestsInBooking}`]
             .map(csv)
             .join(","),
         );
