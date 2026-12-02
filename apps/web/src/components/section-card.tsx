@@ -3,7 +3,8 @@ import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle }
 import { cn } from "@/lib/utils";
 
 /**
- * A titled shadcn Card — the console's standard panel.
+ * A titled shadcn Card — the console's standard panel. The header is a tinted
+ * band (`--card-header`, tCrm template 1.1.0) so stacked cards stay apart.
  *
  * Props:
  *   title, description  header text
@@ -42,13 +43,14 @@ export function SectionCard({
       id={id}
       className={cn(
         "scroll-mt-20 gap-4 py-4 shadow-xs sm:py-5",
+        hasHeader && "pt-0 sm:pt-0",
         flush && "gap-0 overflow-hidden pb-0",
         flush && !hasHeader && "pt-0",
         className,
       )}
     >
       {hasHeader ? (
-        <CardHeader className={cn("px-4 sm:px-5", flush && "border-b [.border-b]:pb-4")}>
+        <CardHeader band className="px-4 sm:px-5">
           {title ? (
             <CardTitle className="flex items-center gap-2 text-base [&_svg]:size-4 [&_svg]:shrink-0">
               {icon}
