@@ -9,7 +9,7 @@ const keysOf = (tools: ReturnType<typeof filterEventTools>) => tools.map((tool) 
 describe("EVENT_TOOLS registry", () => {
   it("has exactly one tool per event route slug, in a stable order", () => {
     expect(EVENT_TOOLS.map((tool) => tool.slug).sort()).toEqual([...EVENT_TOOL_SLUGS].sort());
-    expect(EVENT_TOOLS.map((tool) => tool.key)).toEqual(["bookings", "check-in", "sales", "stand", "vip", "bus", "waitlist", "feedback", "kiosk", "emails", "reports", "preview"]);
+    expect(EVENT_TOOLS.map((tool) => tool.key)).toEqual(["bookings", "check-in", "sales", "stand", "vip", "bus", "waitlist", "feedback", "kiosk", "display", "emails", "reports", "preview"]);
   });
 
   it("no longer carries hotels (a group tool) or data lists (an org tool)", () => {
@@ -43,6 +43,13 @@ describe("filterEventTools", () => {
 
   it("feedback switches on both the surveys and the kiosk", () => {
     expect(keysOf(filterEventTools(EVENT_TOOLS, { permissions: OWNER, isOn: on("feedback") }))).toEqual(expect.arrayContaining(["feedback", "kiosk"]));
+  });
+
+  it("offers the check-in display with its module, to members who can edit the event", () => {
+    expect(keysOf(filterEventTools(EVENT_TOOLS, { permissions: OWNER, isOn: on("checkin-display") }))).toContain("display");
+    expect(keysOf(filterEventTools(EVENT_TOOLS, { permissions: OWNER, isOn: on("feedback") }))).not.toContain("display");
+    expect(keysOf(filterEventTools(EVENT_TOOLS, { permissions: ["voucher:read"], isOn: on("checkin-display") }))).not.toContain("display");
+    expect(toolLabelsForModule("checkin-display")).toEqual(["Check-in display"]);
   });
 
   it("offers the counter and the stand with their modules", () => {

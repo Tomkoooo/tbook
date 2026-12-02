@@ -326,6 +326,34 @@ export const HELP_TOPICS: HelpTopic[] = [
     ],
   },
   {
+    id: "kivetito",
+    title: "Beléptetési kivetítő",
+    summary: "Kivetítő a bejáratnál: hány vendég lépett be, és üdvözlő felirat minden belépőnek.",
+    module: "checkin-display",
+    permissions: ["event:write"],
+    links: [{ href: "/admin/events", label: "Események → Display" }],
+    sections: [
+      {
+        heading: "Beállítás",
+        steps: [
+          "Esemény → Modules: kapcsold be a „Check-in display” modult (a szervezetnek a rendszeradmin adja meg).",
+          "Ugyanott állítod be, mit mutasson: üdvözlés (pl. „Üdvözlünk, {{firstName}}!”), második sor (pl. {{field.munkaltato}}), névsorrend, számláló felirata és összesen-értéke, téma, színek, logó, animáció. Kódváltoztatás nem kell.",
+          "Helyettesítők: {{name}} teljes név, {{firstName}} keresztnév (a „Horváthné Kostyó Mónika” forma is jól bontódik), {{lastName}} vezetéknév, {{field.<kulcs>}} bármely regisztrációs válasz.",
+          "Esemény → Display: „Create display link”. A linket nyisd meg a kivetítőre kötött gépen (vagy olvasd be a QR-kódot), és nyomj „Teljes képernyő”-t. Bejelentkezés nem kell: a link a hozzáférés.",
+          "„Send a test greeting”: a nyitott kijelzőkön megjelenik egy minta üdvözlés, így kapunyitás előtt ellenőrizheted a betűket és a színeket. Vendéget nem érint, a számlálót nem növeli.",
+        ],
+      },
+      {
+        heading: "A rendezvényen",
+        text: [
+          "A kijelző 2 másodpercenként frissül: a beléptetés (szkenner vagy névsor) után pár másodpercen belül megjelenik az üdvözlés, a számláló pedig nő. Visszavont beléptetésnél a számláló csökken.",
+          "Ha egyszerre többen lépnek be, az üdvözlések sorban jönnek; nagy tolongásnál a régebbieket kihagyja, hogy ne késsen percekkel.",
+          "Hálózati kimaradás után magától folytatja. Új link készítésekor a régi azonnal leáll.",
+        ],
+      },
+    ],
+  },
+  {
     id: "csapat",
     title: "Csapat és jogosultságok",
     summary: "Munkatársak meghívása, szerepkörök sablonból (beléptető, buszkapitány, kioszk, szervező).",

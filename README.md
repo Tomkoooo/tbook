@@ -251,6 +251,24 @@ dropdown at **Point of sale**. All editable from the console (event →
 Tickets → Day pass pricing) or the CLI via `event create`/`event edit
 --day-pass-json <file>` (see below).
 
+## Check-in display (kivetítő)
+
+A projector screen at the entrance (module `checkin-display`): the number of
+guests checked in and a greeting for each guest as they are checked in at the
+door (scanner or roster). What it says is module config, set in the event's
+Modules card — no code change: `greeting` / `subGreeting` templates
+(`{{name}}`, `{{firstName}}`, `{{lastName}}`, `{{field.<key>}}`), name order,
+counter label and total (`registered` or a number), theme, colours, logo URL,
+animation, greeting length.
+
+At the venue: Event → Display → *Create display link*, open the link (or scan
+the QR) on the computer connected to the projector, press *Teljes képernyő*.
+*Send a test greeting* shows a sample on the open screens before doors open
+(no guest, counter unchanged). The screen polls every 2 s, keeps its last
+state through network blips, and only rendered greeting text leaves the
+server. A new link switches the old one off; switching the module off closes
+the screen.
+
 ## Point of sale
 
 `/admin/sales` lists today's events first; `/admin/events/[eventId]/sales` is the seller screen
