@@ -27,6 +27,7 @@ export async function POST(request: Request) {
       eventId: input.eventId,
       mode: input.mode,
       day: input.day,
+      gate: input.gate ?? null,
       userId: user?.id ?? null,
     });
 

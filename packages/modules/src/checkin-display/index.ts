@@ -18,7 +18,7 @@ export function registerCheckinDisplayModule(): void {
       "A projector screen at the entrance: the number of guests checked in, and a greeting for each guest as they are checked in. What it says is set here, not in code.",
     scopes: ["org", "event"],
     configFields: [
-      { key: "headline", label: "Headline", type: "text", hint: "Shown on the idle screen, e.g. the event's name. Empty = the event's name." },
+      { key: "headline", label: "Headline", type: "text", hint: "Shown at the top, e.g. “Üdvözlünk az MVM | Hálózatok Ünnepén!” (| starts a new line). Empty = the event's name." },
       {
         key: "greeting",
         label: "Greeting",
@@ -34,6 +34,22 @@ export function registerCheckinDisplayModule(): void {
         options: [
           { value: "family_first", label: "Family name first (Kovács Anna)" },
           { value: "given_first", label: "Given name first (Anna Kovács)" },
+        ],
+      },
+      { key: "nameCloud", label: "Name cloud", type: "select", hint: "Yes (default): after its greeting each name moves small into a cloud of everyone already in; an idle screen shows the headline and the cloud.", options: yesNo },
+      {
+        key: "gates",
+        label: "Entrances",
+        type: "text",
+        hint: "For a venue with several doors, e.g. “A, B”. Each door device picks its entrance on the Check-in page; a display opened with ?gate=A shows only entrance A's arrivals (and those without an entrance).",
+      },
+      {
+        key: "counterScope",
+        label: "Counter on an entrance's display",
+        type: "select",
+        options: [
+          { value: "all", label: "Every entrance (total)" },
+          { value: "gate", label: "Only its own entrance" },
         ],
       },
       { key: "showCounter", label: "Show the counter", type: "select", options: yesNo },
@@ -52,7 +68,11 @@ export function registerCheckinDisplayModule(): void {
       },
       { key: "accentColor", label: "Accent colour", type: "text", hint: "Hex, e.g. #00a0e3. Empty = the theme's." },
       { key: "backgroundColor", label: "Background colour", type: "text", hint: "Hex, e.g. #0b1f4b. Empty = the theme's." },
-      { key: "logoUrl", label: "Logo", type: "url", hint: "https:// link to a logo image (PNG or SVG, ideally transparent)." },
+      { key: "nameColor", label: "Name colour", type: "text", hint: "Hex, e.g. #0b2a4a: the greeting in one solid colour. Empty = the theme's shine." },
+      { key: "headlineColor", label: "Headline colour", type: "text", hint: "Hex, e.g. #ffffff. Empty = the theme's." },
+      { key: "cloudColor", label: "Name cloud colour", type: "text", hint: "Hex. Empty = the name colour (or the theme's text colour)." },
+      { key: "backgroundImage", label: "Background picture", type: "text", hint: "Upload it on the event's Display page (16:9, e.g. 3840×2160; it is scaled to fill the screen), or an https:// link. Empty = the theme's moving background." },
+      { key: "logoUrl", label: "Logo", type: "url", hint: "https:// link to a logo image (PNG or SVG, ideally transparent). Empty = no logo." },
       {
         key: "animation",
         label: "Greeting animation",

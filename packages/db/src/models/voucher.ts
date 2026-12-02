@@ -52,6 +52,7 @@ const VoucherSchema = new Schema<IVoucher>(
     deliveries: { type: [DeliverySchema], default: [] },
     checkedInAt: { type: Date, default: null },
     checkedInByUserId: { type: String, default: null },
+    checkedInGate: { type: String, default: null },
     isTest: { type: Boolean, default: false },
   },
   { timestamps: true },

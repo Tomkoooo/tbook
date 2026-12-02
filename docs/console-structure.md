@@ -35,7 +35,7 @@ Organization                                   /admin/…
 | Event | `…/bus`, `…/bus/[routeId]` (+ `export`) | Bus transfer |
 | Event | `…/waitlist`, `…/emails`, `…/emails/[emailId]` | Waitlist, event emails |
 | Event | `…/feedback`, `…/feedback/new`, `…/feedback/[surveyId]`, `…/kiosk`, `…/kiosk/[surveyId]` | Surveys and kiosks |
-| Event | `…/display` | Check-in display (projector): link + QR, test greeting, current settings. The screen itself is public at `/display/[token]` (polls `/api/display/[token]/feed`) |
+| Event | `…/display` | Check-in display (projector): link + QR (and one per entrance), test greeting, background picture upload (`…/display/background`), current settings. The screen itself is public at `/display/[token]` (`?gate=A` = one entrance; polls `/api/display/[token]/feed`, picture from `/api/display/[token]/background`) |
 | Event | `…/vip`, `…/reports`, `…/preview` | VIP list, reports, dry-run of the guest-facing screens |
 
 Build links with `lib/event-routes.ts` (`eventPath`, `groupPath`). **Never use

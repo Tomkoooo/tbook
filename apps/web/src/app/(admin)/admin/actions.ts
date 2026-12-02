@@ -125,7 +125,8 @@ export async function scanAction(eventId: string, formData: FormData): Promise<S
     // Dated passes are checked against today unless the operator picked another day (or "any").
     const dayRaw = String(formData.get("day") ?? "").trim();
     const day = dayRaw === "any" || /^\d{4}-\d{2}-\d{2}$/.test(dayRaw) ? dayRaw : undefined;
-    const outcome = await scanVoucherAsAdmin(organizationId, code, { eventId, userId: user?.id ?? null, day });
+    const gate = String(formData.get("gate") ?? "").trim() || null;
+    const outcome = await scanVoucherAsAdmin(organizationId, code, { eventId, userId: user?.id ?? null, day, gate });
 
     revalidatePath(eventPath(eventId, "check-in"));
     return {
@@ -144,11 +145,11 @@ export async function scanAction(eventId: string, formData: FormData): Promise<S
 }
 
 /** One-tap check-in from the roster, for a guest found by name or registration number. */
-export async function checkInFromRosterAction(eventId: string, voucherId: string): Promise<ScanActionResult> {
+export async function checkInFromRosterAction(eventId: string, voucherId: string, gate: string | null = null): Promise<ScanActionResult> {
   try {
     const { organizationId } = await requireOrgPermission("voucher:scan");
     const user = await getSessionUser();
-    const outcome = await checkInVoucherByIdAsAdmin(organizationId, eventId, voucherId, { userId: user?.id ?? null, day: "any" });
+    const outcome = await checkInVoucherByIdAsAdmin(organizationId, eventId, voucherId, { userId: user?.id ?? null, day: "any", gate });
     revalidatePath(eventPath(eventId, "check-in"));
     return { ok: outcome.result === "valid", result: outcome.result, message: outcome.message, attendeeName: outcome.voucher?.displayName ?? null };
   } catch (error) {

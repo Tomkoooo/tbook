@@ -130,6 +130,14 @@ describe("voucher-admin-service", () => {
       expect(stored?.status).toBe("checked_in");
     });
 
+    it("records the door device's entrance (normalised); no entrance stays null", async () => {
+      const atGate = await seedVoucher({ attendeeIndex: 0 });
+      const result = await scanVoucherAsAdmin(orgId, atGate.token, { eventId, gate: " a " });
+      expect(result.voucher?.checkedInGate).toBe("A");
+      const anywhere = await seedVoucher({ attendeeIndex: 1 });
+      expect((await scanVoucherAsAdmin(orgId, anywhere.token, { eventId })).voucher?.checkedInGate).toBeNull();
+    });
+
     it("reports a second scan as a duplicate rather than checking in again", async () => {
       const voucher = await seedVoucher();
       await scanVoucherAsAdmin(orgId, voucher.token, { eventId });

@@ -344,6 +344,23 @@ export const HELP_TOPICS: HelpTopic[] = [
         ],
       },
       {
+        heading: "Névfelhő, saját háttér",
+        steps: [
+          "Névfelhő (alapból be): az üdvözlés után a név kicsiben beúszik a már megérkezettek felhőjébe; ha épp nincs érkező, a cím és a felhő látszik. Újratöltéskor a felhő visszatöltődik.",
+          "Saját háttér: Esemény → Display → „Background picture”: tölts fel egy 16:9-es képet (pl. 3840×2160). A modulban állítsd be hozzá a név színét (pl. #0b2a4a), a cím színét (pl. #ffffff), és ha kell, kapcsold ki a számlálót és az animációt.",
+          "A cím két sorba törhető „|” jellel, pl. „Üdvözlünk az MVM | Hálózatok Ünnepén!”.",
+        ],
+      },
+      {
+        heading: "Több bejárat (külön kijelző bejáratonként)",
+        steps: [
+          "A modulban „Entrances”: pl. „A, B”.",
+          "Minden beléptető eszközön (iPad) a Check-in oldalon egyszer válaszd ki a „Bejárat”-ot; az eszköz megjegyzi. A QR-olvasás és a névsoros beléptetés is ezzel megy.",
+          "A kijelzőt bejáratonként a saját linkjével nyisd meg (…?gate=A, …?gate=B; „Create display link” után linket és QR-t is kapsz mindkettőhöz), vagy a kijelzőn mozdítsd meg az egeret és válaszd a bejáratot.",
+          "Bejárat nélküli beléptetés minden kijelzőn megjelenik. A számláló alapból az összes bejáratot számolja (a modulban átállítható).",
+        ],
+      },
+      {
         heading: "A rendezvényen",
         text: [
           "A kijelző 2 másodpercenként frissül: a beléptetés (szkenner vagy névsor) után pár másodpercen belül megjelenik az üdvözlés, a számláló pedig nő. Visszavont beléptetésnél a számláló csökken.",

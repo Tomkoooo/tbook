@@ -60,6 +60,8 @@ export const voucherSchema = z.object({
   deliveries: z.array(voucherDeliverySchema).default([]),
   checkedInAt: z.date().nullable().default(null),
   checkedInByUserId: z.string().nullable().default(null),
+  /** The entrance the guest came in at (the door device's "Bejárat"), when the venue has several. */
+  checkedInGate: z.string().nullable().default(null),
   /** Ticket of a test booking: not valid for entry, left out of check-in lists. */
   isTest: z.boolean().default(false),
   createdAt: z.date(),

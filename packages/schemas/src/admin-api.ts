@@ -85,6 +85,8 @@ export const adminVoucherScanSchema = z.object({
   mode: z.enum(["check_in", "lookup"]).default("check_in"),
   /** For dated day-pass entries: a `yyyy-mm-dd` day, or "any". Defaults to today. */
   day: z.union([z.literal("any"), z.string().regex(/^\d{4}-\d{2}-\d{2}$/)]).optional(),
+  /** The entrance the scanning device is at ("A", "B"…), for per-entrance check-in displays. */
+  gate: z.string().trim().max(40).optional(),
 });
 export type AdminVoucherScan = z.infer<typeof adminVoucherScanSchema>;
 

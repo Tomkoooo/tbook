@@ -12,7 +12,7 @@ import mongoose, { Schema, type Model } from "mongoose";
  * (services/blob-store.ts), never by a counter that could drift.
  */
 
-export const blobKinds = ["product-image", "product-image-source", "ticket-asset", "invoice"] as const;
+export const blobKinds = ["product-image", "product-image-source", "ticket-asset", "invoice", "display-background"] as const;
 export type BlobKind = (typeof blobKinds)[number];
 
 export interface IBlob {

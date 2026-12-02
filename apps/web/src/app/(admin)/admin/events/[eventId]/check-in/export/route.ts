@@ -22,6 +22,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ eve
       { header: "Regisztrációs azonosító", key: "registrationNumber", width: 24 },
       { header: "Állapot", key: "status", width: 18 },
       { header: "Érkezés ideje", key: "checkedInAt", width: 20 },
+      { header: "Bejárat", key: "gate", width: 12 },
     ];
     sheet.getRow(1).font = { bold: true };
     for (const voucher of [...vouchers].sort((a, b) => a.displayName.localeCompare(b.displayName, "hu"))) {
@@ -30,6 +31,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ eve
         registrationNumber: voucher.registrationNumber ?? "",
         status: STATUS_LABELS[voucher.status] ?? voucher.status,
         checkedInAt: budapestTime(voucher.checkedInAt),
+        gate: voucher.status === "checked_in" ? (voucher.checkedInGate ?? "") : "",
       });
     }
     const bytes = await workbook.xlsx.writeBuffer();

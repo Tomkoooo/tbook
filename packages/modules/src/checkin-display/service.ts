@@ -3,9 +3,10 @@ import type { Types } from "mongoose";
 import QRCode from "qrcode";
 import { ActionError } from "@tbook/actions";
 import { VoucherModel, eventRepository, type IEvent } from "@tbook/db";
-import { resolveModules } from "@tbook/services";
+import { normalizeGate, parseGateList } from "@tbook/domain";
+import { parseMediaRef, readDisplayBackground, resolveModules, setEventModule, storeDisplayBackground } from "@tbook/services";
 import { CheckinDisplayModel } from "./model";
-import { renderGreeting, type NameOrder } from "./greeting";
+import { renderGreeting, splitName, type NameOrder } from "./greeting";
 
 export const CHECKIN_DISPLAY = "checkin-display";
 
@@ -28,6 +29,18 @@ export interface DisplayConfig {
   backgroundColor: string;
   logoUrl: string;
   animation: DisplayAnimation;
+  /** The venue's entrances ("A", "B"), normalised; empty = one entrance. */
+  gates: string[];
+  /** What the counter counts on a screen opened for one entrance: every entrance, or only its own. */
+  counterScope: "all" | "gate";
+  /** The names of everyone checked in so far, small, behind the greeting. */
+  nameCloud: boolean;
+  /** `/media/<hash>.webp` (uploaded on the display page) or an https:// link; "" = the theme's moving background. */
+  backgroundImage: string;
+  /** Hex colours; "" = the theme's. */
+  nameColor: string;
+  headlineColor: string;
+  cloudColor: string;
 }
 
 export const DEFAULT_GREETING = "Üdvözlünk, {{firstName}}!";
@@ -54,6 +67,13 @@ export function displayConfigFrom(raw: Record<string, unknown>): DisplayConfig {
     backgroundColor: HEX.test(text("backgroundColor")) ? text("backgroundColor") : "",
     logoUrl: /^https:\/\//i.test(text("logoUrl")) ? text("logoUrl") : "",
     animation: pick("animation", ["confetti", "glow", "none"] as const, "confetti"),
+    gates: parseGateList(text("gates")),
+    counterScope: pick("counterScope", ["all", "gate"] as const, "all"),
+    nameCloud: text("nameCloud") !== "no",
+    backgroundImage: parseMediaRef(text("backgroundImage")) || /^https:\/\//i.test(text("backgroundImage")) ? text("backgroundImage") : "",
+    nameColor: HEX.test(text("nameColor")) ? text("nameColor") : "",
+    headlineColor: HEX.test(text("headlineColor")) ? text("headlineColor") : "",
+    cloudColor: HEX.test(text("cloudColor")) ? text("cloudColor") : "",
   };
 }
 
@@ -105,6 +125,39 @@ export async function sendTestGreeting(organizationId: string, eventId: string, 
   if (result.matchedCount === 0) throw ActionError.validation("Create the display link first.");
 }
 
+/**
+ * Sets (an upload) or clears (`null`) the event's display background. It is
+ * kept in the event's module config as `backgroundImage`, next to the other
+ * settings, so the module card shows it too. Returns the stored reference.
+ */
+export async function setDisplayBackground(organizationId: string, eventId: string, upload: Buffer | null, userId: string | null): Promise<string> {
+  const event = await eventForOrg(organizationId, eventId);
+  const ref = upload ? await storeDisplayBackground(organizationId, upload) : "";
+  const previous = ((event.modules ?? {}) as Record<string, { enabled?: boolean; config?: Record<string, unknown> } | undefined>)[CHECKIN_DISPLAY];
+  // An event without its own entry inherits "on" from its group or the default: keep it on when pinning the config here.
+  const enabled = previous?.enabled ?? (await resolveModules({ organizationId, event })).isOn(CHECKIN_DISPLAY);
+  await setEventModule(organizationId, eventId, CHECKIN_DISPLAY, { enabled, config: { ...(previous?.config ?? {}), backgroundImage: ref } }, userId);
+  return ref;
+}
+
+/** The event's uploaded display background, for the console preview (only this organization's own upload). */
+export async function eventDisplayBackground(organizationId: string, eventId: string): Promise<{ data: Buffer; contentType: string } | null> {
+  const event = await eventForOrg(organizationId, eventId);
+  const config = displayConfigFrom((await resolveModules({ organizationId, event })).config(CHECKIN_DISPLAY));
+  return parseMediaRef(config.backgroundImage) ? readDisplayBackground(organizationId, config.backgroundImage) : null;
+}
+
+/** The event's entrances, as set in the module. */
+export async function eventDisplayGates(organizationId: string, eventId: string): Promise<string[]> {
+  const event = await eventForOrg(organizationId, eventId);
+  return displayConfigFrom((await resolveModules({ organizationId, event })).config(CHECKIN_DISPLAY)).gates;
+}
+
+/** The display link for one entrance (`?gate=`), from the event's link. */
+export function gateDisplayUrl(url: string, gate: string): string {
+  return `${url}?gate=${encodeURIComponent(gate)}`;
+}
+
 // ---- The screen (public, by token) ---------------------------------------------------
 
 export interface PublicDisplay {
@@ -132,9 +185,17 @@ export interface DisplayArrival {
   id: string;
   greeting: string;
   sub: string;
+  /** The guest's name as it goes into the name cloud after the greeting ("" when the cloud is off). */
+  name: string;
   /** ISO time of the check-in. */
   at: string;
   test?: boolean;
+}
+
+/** One name in the cloud. */
+export interface CloudName {
+  id: string;
+  name: string;
 }
 
 export interface DisplayFeed {
@@ -147,11 +208,25 @@ export interface DisplayFeed {
   /** The settings, so a change in the console reaches open screens without a reload. */
   config: DisplayConfig;
   eventName: string;
+  /** The screen's entrance (normalised), or null for every entrance. */
+  gate: string | null;
+  /** Only when asked for (`cloud`): everyone checked in so far at this screen's entrance, oldest first. */
+  cloud?: CloudName[];
+}
+
+export interface DisplayFeedOptions {
+  /** The entrance the screen stands at (`?gate=` of its link); arrivals without a gate show everywhere. */
+  gate?: string | null;
+  /** Also return the names for the cloud (on open, and now and then to pick up undone check-ins). */
+  cloud?: boolean;
+  now?: Date;
 }
 
 /** How far before `since` the feed looks again, so a check-in written a moment late is not missed (the screen skips ids it has shown). */
 export const FEED_OVERLAP_MS = 10_000;
 export const FEED_LIMIT = 10;
+/** The most names a cloud carries (the newest); the screen shows as many as fit legibly. */
+export const CLOUD_LIMIT = 1500;
 const EXACT = "after:";
 
 function parseCursor(value: string | null): { at: Date; exact: boolean } | null {
@@ -162,23 +237,34 @@ function parseCursor(value: string | null): { at: Date; exact: boolean } | null 
 }
 
 const counted = (eventId: Types.ObjectId) => ({ eventId, isTest: { $ne: true as const }, attendeeIndex: { $gte: 0 } });
+/** This entrance's check-ins, and those made without an entrance (they show on every screen). `null` also matches a missing field. */
+const atGate = (gate: string | null) => (gate ? { checkedInGate: { $in: [gate, null] } } : {});
 
 /**
  * What the screen polls: the number of guests checked in, and the arrivals
  * since the last poll as ready greeting text. Nothing else about a guest
  * leaves the server (no registration numbers, e-mails or raw answers).
  * Without `since` (the screen has just opened) there are no arrivals, so
- * opening the display never replays earlier check-ins.
+ * opening the display never replays earlier check-ins; the name cloud
+ * (`cloud`) is how a reopened screen shows who is already in.
  */
-export async function displayFeed(token: string, since: string | null, now = new Date()): Promise<DisplayFeed | null> {
+export async function displayFeed(token: string, since: string | null, options: DisplayFeedOptions = {}): Promise<DisplayFeed | null> {
   const open = await openDisplay(token);
   if (!open) return null;
   const { doc, event, config } = open;
-  const count = await VoucherModel.countDocuments({ ...counted(event._id), status: "checked_in" }).exec();
+  const now = options.now ?? new Date();
+  // A gate the event doesn't have (a typo in the link) is ignored: the screen then shows every entrance.
+  const wanted = normalizeGate(options.gate);
+  const gate = wanted && config.gates.includes(wanted) ? wanted : null;
+  const scope = atGate(gate);
+
+  const count = await VoucherModel.countDocuments({ ...counted(event._id), status: "checked_in", ...(config.counterScope === "gate" ? scope : {}) }).exec();
   let total: number | null = null;
   if (config.counterTarget === "registered") total = await VoucherModel.countDocuments({ ...counted(event._id), status: { $in: ["active", "checked_in"] } }).exec();
   else if (config.counterTarget) total = Number(config.counterTarget);
 
+  // The full name only goes out when the screen shows it (the cloud); otherwise just the rendered greeting does.
+  const nameOf = (fullName: string | null | undefined) => (config.nameCloud ? splitName(fullName ?? "", config.nameOrder).name : "");
   const parsed = parseCursor(since);
   const arrivals: DisplayArrival[] = [];
   let cursor = now.toISOString();
@@ -186,7 +272,7 @@ export async function displayFeed(token: string, since: string | null, now = new
     // "Now" cursors look back a little; an exact one (after a full page) carries on right after the last arrival.
     const from = parsed.exact ? parsed.at : new Date(Math.min(parsed.at.getTime(), now.getTime()) - FEED_OVERLAP_MS);
     const vouchers = await VoucherModel.find(
-      { ...counted(event._id), status: "checked_in", checkedInAt: { $gte: from } },
+      { ...counted(event._id), status: "checked_in", checkedInAt: { $gte: from }, ...scope },
       { displayName: 1, attendeeFields: 1, checkedInAt: 1 },
     )
       .sort({ checkedInAt: 1, _id: 1 })
@@ -199,6 +285,7 @@ export async function displayFeed(token: string, since: string | null, now = new
         id: String(voucher._id),
         greeting: renderGreeting(config.greeting, input),
         sub: config.subGreeting ? renderGreeting(config.subGreeting, input) : "",
+        name: nameOf(voucher.displayName),
         at: new Date(voucher.checkedInAt!).toISOString(),
       });
     }
@@ -211,10 +298,31 @@ export async function displayFeed(token: string, since: string | null, now = new
         id: `test-${doc.testAt.getTime()}`,
         greeting: renderGreeting(config.greeting, input),
         sub: config.subGreeting ? renderGreeting(config.subGreeting, input) : "",
+        name: nameOf(input.fullName),
         at: doc.testAt.toISOString(),
         test: true,
       });
     }
   }
-  return { count, total, arrivals, cursor, config, eventName: event.name };
+
+  let cloud: CloudName[] | undefined;
+  if (options.cloud && config.nameCloud) {
+    const newest = await VoucherModel.find({ ...counted(event._id), status: "checked_in", ...scope }, { displayName: 1 })
+      .sort({ checkedInAt: -1, _id: -1 })
+      .limit(CLOUD_LIMIT)
+      .lean()
+      .exec();
+    cloud = newest
+      .reverse()
+      .map((voucher) => ({ id: String(voucher._id), name: nameOf(voucher.displayName) }))
+      .filter((entry) => entry.name);
+  }
+  return { count, total, arrivals, cursor, config, eventName: event.name, gate, ...(cloud ? { cloud } : {}) };
+}
+
+/** The screen's uploaded background picture (token-gated; only the event organization's own upload). */
+export async function displayBackground(token: string): Promise<{ data: Buffer; contentType: string } | null> {
+  const open = await openDisplay(token);
+  if (!open || !parseMediaRef(open.config.backgroundImage)) return null;
+  return readDisplayBackground(String(open.doc.organizationId), open.config.backgroundImage);
 }
