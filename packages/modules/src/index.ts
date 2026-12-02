@@ -8,6 +8,7 @@ import { registerStandModeModule } from "./stand-mode";
 import { registerPointOfSaleModule } from "./point-of-sale";
 import { registerHotelsModule } from "./hotels";
 import { registerTicketSalesModule } from "./ticket-sales";
+import { registerCheckinDisplayModule } from "./checkin-display";
 
 /**
  * Every feature module shipped with tBook. Importing this package registers
@@ -26,6 +27,7 @@ export function registerAllModules(): void {
   registerPointOfSaleModule();
   registerHotelsModule();
   registerTicketSalesModule();
+  registerCheckinDisplayModule();
 }
 
 registerAllModules();
@@ -36,6 +38,7 @@ export * as guestPortal from "./guest-portal";
 export * as waitlist from "./waitlist";
 export * as feedback from "./feedback";
 export * as stand from "./stand-mode";
+export * as checkinDisplay from "./checkin-display";
 export { FREE_REGISTRATION } from "./free-registration";
 export { BUS_TRANSPORT } from "./bus-transport";
 export { EVENT_EMAILS } from "./event-emails";
@@ -46,6 +49,7 @@ export { STAND_MODE } from "./stand-mode";
 export { POINT_OF_SALE } from "./point-of-sale";
 export { HOTELS } from "./hotels";
 export { TICKET_SALES } from "./ticket-sales";
+export { CHECKIN_DISPLAY } from "./checkin-display";
 export { setModuleMailTransporter } from "./shared/mail";
 export * as testData from "./test-data";
 export { systemEmailDefault, type SystemEmailDefault } from "./system-email-defaults";

@@ -21,6 +21,7 @@ export type EventToolIconKey =
   | "waitlist"
   | "feedback"
   | "kiosk"
+  | "display"
   | "emails"
   | "reports"
   | "preview";
@@ -144,6 +145,17 @@ export const EVENT_TOOLS: readonly EventTool[] = [
     href: ({ eventId }) => eventPath(eventId, "kiosk"),
   },
   {
+    key: "display",
+    slug: "display",
+    label: "Check-in display",
+    shortLabel: "Display",
+    description: "Projector screen at the entrance: guests in so far and a greeting for each arrival.",
+    icon: "display",
+    module: "checkin-display",
+    permission: "event:write",
+    href: ({ eventId }) => eventPath(eventId, "display"),
+  },
+  {
     key: "emails",
     slug: "emails",
     label: "Emails",
@@ -250,7 +262,7 @@ export function filterGroupTools(tools: readonly GroupTool[], access: GroupToolA
 /** How the module switches are grouped on an event, in display order. */
 export const MODULE_CATEGORIES: ReadonlyArray<{ label: string; keys: readonly string[] }> = [
   { label: "Selling", keys: ["ticket-sales", "point-of-sale", "stand-mode", "free-registration", "waitlist"] },
-  { label: "Guests & travel", keys: ["hotels", "bus-transport", "guest-portal"] },
+  { label: "Guests & travel", keys: ["hotels", "bus-transport", "guest-portal", "checkin-display"] },
   { label: "Communication", keys: ["event-emails", "feedback"] },
 ];
 

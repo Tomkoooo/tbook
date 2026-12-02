@@ -12,7 +12,7 @@
  */
 
 /** Tools that live under an event: `/admin/events/[eventId]/<slug>`. */
-export const EVENT_TOOL_SLUGS = ["bookings", "check-in", "sales", "stand", "bus", "waitlist", "feedback", "kiosk", "emails", "vip", "reports", "preview"] as const;
+export const EVENT_TOOL_SLUGS = ["bookings", "check-in", "sales", "stand", "bus", "waitlist", "feedback", "kiosk", "display", "emails", "vip", "reports", "preview"] as const;
 export type EventToolSlug = (typeof EVENT_TOOL_SLUGS)[number];
 
 /** Tools that live under an event group: `/admin/groups/[groupId]/<slug>`. */
