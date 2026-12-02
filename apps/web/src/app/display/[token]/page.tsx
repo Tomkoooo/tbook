@@ -7,9 +7,17 @@ import { DisplayScreen } from "@/components/checkin-display/display-screen";
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Kivetítő", robots: { index: false, follow: false } };
 
-/** The check-in display on the projector. The link is the access; it polls /api/display/[token]/feed. */
-export default async function CheckinDisplayScreenPage({ params }: { params: Promise<{ token: string }> }) {
+/** The check-in display on the projector. The link is the access; it polls /api/display/[token]/feed. `?gate=A` = only entrance A's arrivals. */
+export default async function CheckinDisplayScreenPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ token: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   const { token } = await params;
+  const rawGate = (await searchParams).gate;
+  const gate = (Array.isArray(rawGate) ? rawGate[0] : rawGate)?.trim() || null;
   await ensureDbConnection();
   const display = await checkinDisplay.getDisplay(token);
 
@@ -21,5 +29,5 @@ export default async function CheckinDisplayScreenPage({ params }: { params: Pro
     );
   }
 
-  return <DisplayScreen token={token} eventName={display.eventName} initialConfig={display.config} />;
+  return <DisplayScreen token={token} eventName={display.eventName} initialConfig={display.config} gate={gate} />;
 }

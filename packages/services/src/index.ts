@@ -88,6 +88,7 @@ export * from "./bootstrap-admin";
 export * from "./product-media-service";
 export * from "./rich-text";
 export * from "./blob-store";
+export * from "./display-background";
 export * from "./login-qr";
 export * from "./extensions";
 export * from "./module-registry";

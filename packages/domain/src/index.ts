@@ -11,3 +11,4 @@ export * from "./booking-email";
 export * from "./product";
 export * from "./registration-fields";
 export * from "./stand";
+export * from "./checkin-gate";

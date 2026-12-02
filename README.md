@@ -269,6 +269,35 @@ state through network blips, and only rendered greeting text leaves the
 server. A new link switches the old one off; switching the module off closes
 the screen.
 
+**Name cloud** (`nameCloud`, on by default): after its turn each big name
+flies small into a cloud of everyone already in; an idle screen shows the
+headline and the cloud. A (re)opened screen fills the cloud from the feed
+(`?cloud=1`, re-read every 5 min), so a reload doesn't empty it. One font
+size for all names, as large as fits; below a readable minimum only the
+newest names are shown and older ones fade (`lib/display-cloud.ts`). With the
+cloud on the feed also carries each guest's full name (the cloud shows it);
+with it off only the rendered greeting text leaves the server.
+
+**Entrances** (`gates`, e.g. `A, B`): each door device picks its *Bejárat* on
+the Check-in page (kept in that browser's localStorage per event); scans and
+roster check-ins store it on the voucher (`checkedInGate`, cleared on undo,
+also in the arrivals export and v2 `POST /api/v2/admin/vouchers/scan`
+`gate`). A display opened with `?gate=A` shows only entrance A's arrivals and
+cloud, plus check-ins without an entrance; without `?gate` (or with an unknown
+one) it shows every entrance, as before. The screen's hidden controls also
+offer the entrance buttons. Counter: every entrance (default) or
+`counterScope: gate`. *Create display link* also shows one link + QR per
+entrance.
+
+**Own design**: Event → Display → *Background picture* uploads a picture
+(sharp → ≤3840×2160 WebP, blob kind `display-background`, kept in the event's
+module config as `backgroundImage: /media/<hash>.webp`; the blob sweep keeps
+it), served to the screen token-gated at `/api/display/[token]/background`.
+`backgroundImage` may also be an https link. Cover-fit, so 16:9 fills a 4K and
+a 1080p TV. `nameColor` (solid colour instead of the shine), `headlineColor`,
+`cloudColor`; `headline` takes `|` for a line break; hide the counter with
+`showCounter: no`, the logo by leaving `logoUrl` empty.
+
 ## Point of sale
 
 `/admin/sales` lists today's events first; `/admin/events/[eventId]/sales` is the seller screen

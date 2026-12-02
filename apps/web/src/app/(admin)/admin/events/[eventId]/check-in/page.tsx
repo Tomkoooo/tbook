@@ -1,8 +1,8 @@
 import Link from "next/link";
 import { eventDayKeys, todayDayKey } from "@tbook/domain";
-import { TICKET_SALES } from "@tbook/modules";
+import { CHECKIN_DISPLAY, TICKET_SALES, checkinDisplay } from "@tbook/modules";
 import { voucherStatuses } from "@tbook/schemas";
-import { listCheckInRosterForOrg, listEventTags } from "@tbook/services";
+import { listCheckInRosterForOrg, listEventTags, resolveModules } from "@tbook/services";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -64,6 +64,9 @@ export default async function CheckInEventPage({
   }
 
   const tags = await listEventTags(eventId);
+  // Entrances come from the check-in display module: each door device picks one, each display shows its own.
+  const modules = await resolveModules({ organizationId, event });
+  const gates = modules.isOn(CHECKIN_DISPLAY) ? checkinDisplay.displayConfigFrom(modules.config(CHECKIN_DISPLAY)).gates : [];
   const progress = roster.checkedIn + roster.outstanding;
   const isDayPass = roster.event.kind === "day_pass";
   const days = isDayPass ? eventDayKeys(roster.event.startDate, roster.event.endDate) : [];
@@ -97,7 +100,7 @@ export default async function CheckInEventPage({
         <KpiTile label="Entries issued" value={roster.total} icon={<Ticket />} className="col-span-2 md:col-span-1" />
       </KpiGrid>
 
-      {hasPermissionOrFallback(permissions, "voucher:scan") ? <ScanPanel eventId={eventId} today={todayDayKey(new Date())} days={days} /> : null}
+      {hasPermissionOrFallback(permissions, "voucher:scan") ? <ScanPanel eventId={eventId} today={todayDayKey(new Date())} days={days} gates={gates} /> : null}
 
       <FilterBar action={eventPath(eventId, "check-in")} clearHref={eventPath(eventId, "check-in")} activeCount={activeFilters}>
         <FormField label="Search" htmlFor="search" className="sm:col-span-2">
@@ -179,7 +182,12 @@ export default async function CheckInEventPage({
               key: "checkedInAt",
               header: "Checked in",
               className: "text-muted-foreground",
-              cell: (voucher) => formatDateTime(voucher.checkedInAt),
+              cell: (voucher) => (
+                <>
+                  {formatDateTime(voucher.checkedInAt)}
+                  {voucher.status === "checked_in" && voucher.checkedInGate ? <div className="text-xs">Bejárat {voucher.checkedInGate}</div> : null}
+                </>
+              ),
             },
             {
               key: "actions",
@@ -193,7 +201,7 @@ export default async function CheckInEventPage({
                     {voucher.status === "checked_in" && hasPermissionOrFallback(permissions, "voucher:manage") ? (
                       <RevertCheckInButton eventId={eventId} voucherId={id} />
                     ) : null}
-                    {voucher.status === "active" && hasPermissionOrFallback(permissions, "voucher:scan") ? <RosterCheckInButton eventId={eventId} voucherId={id} /> : null}
+                    {voucher.status === "active" && hasPermissionOrFallback(permissions, "voucher:scan") ? <RosterCheckInButton eventId={eventId} voucherId={id} gates={gates} /> : null}
                   </>
                 );
               },

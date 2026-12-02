@@ -87,8 +87,10 @@
 /* ---- Header ---------------------------------------------------------------- */
 
 .header {
+  grid-row: 1;
+  grid-column: 1;
   position: relative;
-  z-index: 1;
+  z-index: 2;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -108,14 +110,94 @@
   font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--display-muted);
+  color: var(--display-headline);
+}
+
+.headlineLine {
+  display: block;
+}
+
+/* With the name cloud the headline is the title of the screen: large, top centre (no idle text below). */
+.headerLarge {
+  padding-top: 2vmin;
+  min-height: 16vmin;
+}
+
+.headerLarge .headline {
+  font-size: clamp(2rem, 7.2vmin, 10rem);
+  font-weight: 800;
+  line-height: 1.08;
+  letter-spacing: -0.01em;
+  text-transform: none;
+  text-shadow: 0 0.3vmin 2.5vmin rgb(0 0 0 / 0.18);
+}
+
+/* ---- Background picture (organizer upload, cover-fit) ------------------------ */
+
+.picture {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: cover;
+}
+
+/* ---- Name cloud ------------------------------------------------------------- */
+
+.cloud {
+  grid-row: 2 / 4;
+  grid-column: 1;
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-content: center;
+  justify-content: center;
+  gap: 0.2em 0.9em;
+  min-height: 0;
+  overflow: hidden;
+  padding: 1vmin 2vmin;
+  color: var(--display-cloud);
+  font-weight: 600;
+  line-height: 1.5;
+  transition: opacity 0.8s ease;
+}
+
+.cloudDim {
+  opacity: 0.2;
+}
+
+/* A soft spot behind the big name, so it reads over the cloud and a busy picture. */
+.veil {
+  position: absolute;
+  inset: -10% -5%;
+  pointer-events: none;
+  background: radial-gradient(ellipse 42% 34% at 50% 50%, var(--display-veil), transparent 72%);
+  animation: fade-in 0.6s ease both;
+  transition: opacity 0.5s ease;
+}
+
+.veilOff {
+  opacity: 0;
+}
+
+.cloudName {
+  white-space: nowrap;
+  transition: opacity 0.6s ease;
+}
+
+.cloudNameHidden {
+  transition: none;
 }
 
 /* ---- Stage: greeting or idle ------------------------------------------------ */
 
 .stage {
+  grid-row: 2;
+  grid-column: 1;
   position: relative;
-  z-index: 1;
+  z-index: 2;
   display: grid;
   place-items: center;
   min-height: 0;
@@ -141,7 +223,23 @@
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
+  text-wrap: balance;
   animation: shine 3.5s ease-in-out 0.4s both;
+}
+
+/* A name colour set by the organizer: one solid colour (e.g. dark navy on a light picture), no shine. */
+.greetingSolid {
+  background: none;
+  -webkit-background-clip: border-box;
+  background-clip: border-box;
+  color: var(--display-name);
+  animation: none;
+}
+
+.greetingLanding .subText,
+.greetingLanding .testBadge {
+  opacity: 0;
+  transition: opacity 0.3s ease;
 }
 
 .subText {
@@ -289,8 +387,10 @@
 /* ---- Counter ----------------------------------------------------------------- */
 
 .counter {
+  grid-row: 3;
+  grid-column: 1;
   position: relative;
-  z-index: 1;
+  z-index: 2;
   display: grid;
   justify-items: center;
   gap: 0.5vmin;
@@ -339,7 +439,7 @@
   position: absolute;
   right: 2vmin;
   bottom: 2vmin;
-  z-index: 2;
+  z-index: 3;
   display: flex;
   align-items: center;
   gap: 1rem;
@@ -349,6 +449,14 @@
 .controlsHidden {
   opacity: 0;
   pointer-events: none;
+}
+
+.gateLabel {
+  padding: 0.25rem 0.75rem;
+  border-radius: 999px;
+  background: rgb(0 0 0 / 0.45);
+  color: #ffffff;
+  font-size: 0.875rem;
 }
 
 .status {
@@ -365,6 +473,8 @@
   .idleText,
   .glow::before,
   .greetingText,
+  .cloud,
+  .cloudName,
   .counterNumber {
     animation: none;
   }

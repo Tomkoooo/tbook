@@ -10,8 +10,9 @@ const NO_STORE = { "Cache-Control": "no-store" };
 
 /**
  * What an open check-in display polls (every ~2 s): the count of guests
- * checked in and the new arrivals as ready greeting text. The token in the
- * path is the access. Several screens at a venue share one address, so the
+ * checked in and the new arrivals as ready greeting text (`?gate=` = only
+ * that entrance's; `?cloud=1` = also the names checked in so far). The
+ * token in the path is the access. Several screens at a venue share one address, so the
  * limit is generous.
  */
 export async function GET(request: NextRequest, { params }: { params: Promise<{ token: string }> }) {
@@ -19,7 +20,8 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   if (!(await allowPublicAction("display", 300))) return NextResponse.json({ error: "rate_limited" }, { status: 429, headers: NO_STORE });
   try {
     await ensureDbConnection();
-    const feed = await checkinDisplay.displayFeed(token, request.nextUrl.searchParams.get("since"));
+    const query = request.nextUrl.searchParams;
+    const feed = await checkinDisplay.displayFeed(token, query.get("since"), { gate: query.get("gate"), cloud: query.get("cloud") === "1" });
     if (!feed) return NextResponse.json({ error: "not_found" }, { status: 404, headers: NO_STORE });
     return NextResponse.json(feed, { headers: NO_STORE });
   } catch (error) {

@@ -114,6 +114,12 @@ export async function collectReferencedBlobs(): Promise<Set<string>> {
   }
   for await (const event of EventModel.find({ voucherHeaderImage: { $ne: "" } }, { voucherHeaderImage: 1 }).lean().cursor()) add(event.voucherHeaderImage);
   for await (const group of EventGroupModel.find({ voucherHeaderImage: { $ne: "" } }, { voucherHeaderImage: 1 }).lean().cursor()) add(group.voucherHeaderImage);
+  // Check-in display backgrounds live in module config (org, group or event level).
+  const displayBackground = "modules.checkin-display.config.backgroundImage";
+  for (const model of [OrganizationModel, EventGroupModel, EventModel] as const) {
+    const docs = await (model as typeof EventModel).find({ [displayBackground]: { $regex: "^/media/" } }, { [displayBackground]: 1 }).lean().exec();
+    for (const doc of docs) add((doc as { modules?: Record<string, { config?: { backgroundImage?: string } }> }).modules?.["checkin-display"]?.config?.backgroundImage);
+  }
   for await (const booking of BookingModel.find({ invoicePdfBlobId: { $ne: null } }, { invoicePdfBlobId: 1 }).lean().cursor()) {
     add((booking as { invoicePdfBlobId?: string | null }).invoicePdfBlobId);
   }

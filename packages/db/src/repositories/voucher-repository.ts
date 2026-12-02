@@ -102,10 +102,10 @@ export const voucherRepository = {
       .then(() => undefined);
   },
   /** CAS check-in — the filter's status:"active" makes this atomic against double-scanning. */
-  checkIn(voucherId: string, userId: string | null): Promise<IVoucher | null> {
+  checkIn(voucherId: string, userId: string | null, gate: string | null = null): Promise<IVoucher | null> {
     return VoucherModel.findOneAndUpdate(
       { _id: voucherId, status: "active" },
-      { $set: { status: "checked_in", checkedInAt: new Date(), checkedInByUserId: userId } },
+      { $set: { status: "checked_in", checkedInAt: new Date(), checkedInByUserId: userId, checkedInGate: gate } },
       { returnDocument: "after" },
     ).exec();
   },
@@ -143,7 +143,7 @@ export const voucherRepository = {
   revertCheckIn(voucherId: string): Promise<IVoucher | null> {
     return VoucherModel.findOneAndUpdate(
       { _id: voucherId, status: "checked_in" },
-      { $set: { status: "active", checkedInAt: null, checkedInByUserId: null } },
+      { $set: { status: "active", checkedInAt: null, checkedInByUserId: null, checkedInGate: null } },
       { returnDocument: "after" },
     ).exec();
   },

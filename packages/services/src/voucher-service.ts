@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { ActionError } from "@tbook/actions";
 import { bookingRepository, eventRepository, voucherRepository, type IVoucher } from "@tbook/db";
-import { expandDayTickets, parseDayTickets, todayDayKey } from "@tbook/domain";
+import { expandDayTickets, normalizeGate, parseDayTickets, todayDayKey } from "@tbook/domain";
 import type { AttendeeFieldDef, AttendeeFieldValue } from "@tbook/schemas";
 
 /**
@@ -175,6 +175,8 @@ export interface ScanVoucherOptions {
   eventId?: string;
   organizationId?: string;
   userId?: string | null;
+  /** The entrance the door device is at (normalised here); shown on that entrance's check-in display. */
+  gate?: string | null;
   /** Clock override for tests. */
   now?: Date;
   /** "lookup" reports voucher status without checking it in. */
@@ -230,7 +232,7 @@ export async function scanVoucher(rawToken: string, opts: ScanVoucherOptions = {
     return { result: "valid", message: "Valid voucher (not yet checked in).", voucher };
   }
 
-  const updated = await voucherRepository.checkIn(String(voucher._id), opts.userId ?? null);
+  const updated = await voucherRepository.checkIn(String(voucher._id), opts.userId ?? null, normalizeGate(opts.gate));
   if (!updated) {
     // Lost the CAS race to a concurrent scan between our read and the check-in attempt.
     const latest = await voucherRepository.findById(String(voucher._id));

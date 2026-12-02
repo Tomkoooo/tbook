@@ -1,7 +1,8 @@
 "use client";
 
-import { useState, useTransition } from "react";
-import { ExternalLink, MonitorPlay } from "lucide-react";
+import { useRef, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { ExternalLink, ImageUp, MonitorPlay, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { FormField, ResultNotice } from "@/components/form-bits";
@@ -38,6 +39,29 @@ export function DisplayLinkPanel({ eventId, hint }: { eventId: string; hint: str
                 </a>
               </Button>
             </div>
+            {result.gateLinks?.length ? (
+              <div className="grid gap-3">
+                <p className="text-sm font-medium">One screen per entrance (each shows only its own arrivals):</p>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  {result.gateLinks.map((link) => (
+                    <div key={link.gate} className="bg-card grid gap-2 rounded-md border p-3">
+                      <p className="font-semibold">Bejárat {link.gate}</p>
+                      <span className="font-mono text-xs break-all">{link.url}</span>
+                      {/* A data: URL generated on the server; next/image adds nothing here. */}
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={link.qr} alt={`QR code of the entrance ${link.gate} display link`} className="size-40 rounded-md border bg-white p-2" />
+                      <div>
+                        <Button asChild variant="outline" size="sm">
+                          <a href={link.url} target="_blank" rel="noreferrer">
+                            <ExternalLink /> Open
+                          </a>
+                        </Button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : null}
           </div>
         </Notice>
       ) : result && !result.ok ? (
@@ -77,6 +101,69 @@ export function TestGreetingPanel({ eventId }: { eventId: string }) {
           Send a test greeting
         </Button>
       </div>
+    </div>
+  );
+}
+
+/** Upload / replace / remove the display's background picture (stored as WebP in the blob store, kept in the module settings). */
+export function BackgroundPanel({ eventId, hasUpload, external }: { eventId: string; hasUpload: boolean; external: string }) {
+  const router = useRouter();
+  const fileInput = useRef<HTMLInputElement>(null);
+  const [result, setResult] = useState<DisplayActionResult | null>(null);
+  const [version, setVersion] = useState(0);
+  const [pending, start] = useTransition();
+  const endpoint = `/admin/events/${eventId}/display/background`;
+
+  const send = (init: RequestInit, done: string) =>
+    start(async () => {
+      const response = await fetch(endpoint, init);
+      if (response.ok) {
+        setResult({ ok: true, message: done });
+        setVersion((value) => value + 1);
+        router.refresh();
+      } else {
+        const body = (await response.json().catch(() => null)) as { error?: { message?: string } } | null;
+        setResult({ ok: false, message: body?.error?.message ?? "Upload failed. Please try again." });
+      }
+    });
+
+  return (
+    <div className="grid gap-3">
+      {hasUpload ? (
+        // The console's own preview route (org-checked); the version busts the cache after an upload.
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={`${endpoint}?v=${version}`} alt="Current display background" className="aspect-video w-full max-w-xl rounded-md border object-cover" />
+      ) : (
+        <p className="text-muted-foreground text-sm">
+          {external ? `A linked picture is set (${external}).` : "No picture: the display uses its theme's moving background."} Upload a 16:9 picture (e.g. 3840×2160, PNG or JPG, at most 15 MB). It is
+          stored as an optimised WebP and fills the screen on a 4K and a 1080p TV alike.
+        </p>
+      )}
+      <ResultNotice result={result} />
+      <div className="flex flex-wrap gap-2">
+        <Button type="button" variant="outline" disabled={pending} onClick={() => fileInput.current?.click()}>
+          <ImageUp /> {pending ? "Uploading…" : hasUpload ? "Replace picture" : "Upload picture"}
+        </Button>
+        {hasUpload || external ? (
+          <Button type="button" variant="ghost" disabled={pending} onClick={() => send({ method: "DELETE" }, "Picture removed. Open displays switch back within a few seconds.")}>
+            <Trash2 /> Remove
+          </Button>
+        ) : null}
+      </div>
+      <input
+        ref={fileInput}
+        type="file"
+        accept="image/jpeg,image/png,image/webp"
+        hidden
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          event.target.value = "";
+          if (!file) return;
+          const body = new FormData();
+          body.set("file", file);
+          send({ method: "POST", body }, "Picture saved. Open displays show it within a few seconds.");
+        }}
+      />
     </div>
   );
 }

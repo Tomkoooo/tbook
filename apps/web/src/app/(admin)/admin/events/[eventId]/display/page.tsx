@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { CHECKIN_DISPLAY, checkinDisplay } from "@tbook/modules";
-import { resolveModules } from "@tbook/services";
+import { parseMediaRef, resolveModules } from "@tbook/services";
 import { Button } from "@/components/ui/button";
 import { DescriptionList } from "@/components/description-list";
 import { PageTitle } from "@/components/page-title";
@@ -8,7 +8,7 @@ import { SectionCard } from "@/components/section-card";
 import { requireAdminPage } from "@/lib/admin-page";
 import { eventPath } from "@/lib/event-routes";
 import { requireEvent, requireEventModule } from "@/lib/require-module";
-import { DisplayLinkPanel, TestGreetingPanel } from "./display-link-panel";
+import { BackgroundPanel, DisplayLinkPanel, TestGreetingPanel } from "./display-link-panel";
 
 export const dynamic = "force-dynamic";
 
@@ -43,6 +43,9 @@ export default async function CheckinDisplayPage({ params }: { params: Promise<{
           <TestGreetingPanel eventId={eventId} />
         </SectionCard>
       </div>
+      <SectionCard title="Background picture" description="Your own design behind the headline, the greeting and the name cloud. Set the name and headline colours to match it in the settings.">
+        <BackgroundPanel eventId={eventId} hasUpload={Boolean(parseMediaRef(config.backgroundImage))} external={parseMediaRef(config.backgroundImage) ? "" : config.backgroundImage} />
+      </SectionCard>
       <SectionCard
         title="What it shows"
         description="Change these in the event's Modules card (Check-in display → settings). Open displays pick up a change within a few seconds."
@@ -55,6 +58,17 @@ export default async function CheckinDisplayPage({ params }: { params: Promise<{
         <DescriptionList
           items={[
             { label: "Headline", value: config.headline || event.name },
+            {
+              label: "Entrances",
+              value: config.gates.length
+                ? `${config.gates.join(", ")} — add ?gate=${config.gates[0]} to the display link (or pick it on the screen); counter: ${config.counterScope === "gate" ? "own entrance" : "every entrance"}`
+                : "One entrance",
+            },
+            { label: "Name cloud", value: config.nameCloud ? "On" : "Off" },
+            {
+              label: "Colours",
+              value: [config.nameColor && `name ${config.nameColor}`, config.headlineColor && `headline ${config.headlineColor}`, config.cloudColor && `cloud ${config.cloudColor}`].filter(Boolean).join(", ") || "The theme's",
+            },
             { label: "Greeting", value: `${config.greeting} — e.g. “${sample}”` },
             { label: "Second line", value: config.subGreeting || "—" },
             { label: "Name order", value: config.nameOrder === "given_first" ? "Given name first" : "Family name first" },

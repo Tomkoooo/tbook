@@ -8,6 +8,7 @@ import { FormField, NativeSelect } from "@/components/form-bits";
 import { SectionCard } from "@/components/section-card";
 import { cn } from "@/lib/utils";
 import { scanAction, type ScanActionResult } from "@/app/(admin)/admin/actions";
+import { DeviceGatePicker, useDeviceGate } from "./device-gate";
 
 type Tone = "success" | "warning" | "danger";
 
@@ -52,6 +53,7 @@ export function ScanPanel({
   eventId,
   today,
   days,
+  gates = [],
   scan = scanAction,
 }: {
   eventId: string;
@@ -61,11 +63,16 @@ export function ScanPanel({
   today: string;
   /** The event's dates when it sells day passes; empty for a one-entry event. */
   days: string[];
+  /** The event's entrances (check-in display module); empty = no "Bejárat" picker. */
+  gates?: readonly string[];
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [day, setDay] = useState(today);
   const dayRef = useRef(day);
   dayRef.current = day;
+  const [gate] = useDeviceGate(eventId, gates);
+  const gateRef = useRef(gate);
+  gateRef.current = gate;
   const [cameraOn, setCameraOn] = useState(false);
   const lastRead = useRef<{ code: string; at: number }>({ code: "", at: 0 });
 
@@ -94,6 +101,7 @@ export function ScanPanel({
       const formData = new FormData();
       formData.set("code", code);
       formData.set("day", dayRef.current);
+      formData.set("gate", gateRef.current);
       startTransition(() => action(formData));
     },
     [action],
@@ -113,6 +121,7 @@ export function ScanPanel({
     >
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:items-start">
         <div className="grid gap-4">
+          {gates.length > 0 ? <DeviceGatePicker eventId={eventId} gates={gates} /> : null}
           {days.length > 0 ? (
             <FormField
               label="Admitting for"
@@ -141,6 +150,7 @@ export function ScanPanel({
 
           <form action={action}>
             <input type="hidden" name="day" value={day} />
+            <input type="hidden" name="gate" value={gate} />
             <FormField label="Entry code" htmlFor="code" hint="Scan the QR code with a handheld scanner, or type the registration number and press Enter.">
               <div className="relative">
                 <ScanLine className="text-muted-foreground pointer-events-none absolute top-1/2 left-3 size-5 -translate-y-1/2" />

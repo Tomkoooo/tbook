@@ -1,10 +1,12 @@
 import { MongoMemoryServer } from "mongodb-memory-server";
 import { Types } from "mongoose";
-import { EventModel, OrganizationModel, VoucherModel, dbConnect, dbDisconnectAll } from "@tbook/db";
+import sharp from "sharp";
+import { BlobModel, EventModel, OrganizationModel, VoucherModel, dbConnect, dbDisconnectAll, voucherRepository } from "@tbook/db";
+import { collectReferencedBlobs, parseMediaRef } from "@tbook/services";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import "../index";
 import { CheckinDisplayModel } from "./model";
-import { CHECKIN_DISPLAY, displayFeed, getDisplay, issueDisplayToken, sendTestGreeting } from "./service";
+import { CHECKIN_DISPLAY, displayBackground, displayFeed, eventDisplayBackground, getDisplay, issueDisplayToken, sendTestGreeting, setDisplayBackground } from "./service";
 
 /** The check-in display: link, counter, greeting feed, nothing private on the wire. */
 describe("check-in display", () => {
@@ -58,7 +60,7 @@ describe("check-in display", () => {
   const checkIn = (id: Types.ObjectId, at = new Date()) => VoucherModel.updateOne({ _id: id }, { $set: { status: "checked_in", checkedInAt: at } }).exec();
 
   beforeEach(async () => {
-    await Promise.all([EventModel, OrganizationModel, VoucherModel, CheckinDisplayModel].map((m) => (m as unknown as { deleteMany: (q: object) => Promise<unknown> }).deleteMany({})));
+    await Promise.all([EventModel, OrganizationModel, VoucherModel, CheckinDisplayModel, BlobModel].map((m) => (m as unknown as { deleteMany: (q: object) => Promise<unknown> }).deleteMany({})));
     const org = await OrganizationModel.create({ name: "ES", slug: "es", status: "active", modules: { [CHECKIN_DISPLAY]: { enabled: true } } });
     orgId = String(org._id);
     eventId = await makeEvent({ [CHECKIN_DISPLAY]: { enabled: true, config } });
@@ -96,13 +98,18 @@ describe("check-in display", () => {
     await checkIn(anna._id);
     const next = (await displayFeed(token, opened.cursor))!;
     expect(next.count).toBe(1);
-    expect(next.arrivals).toEqual([{ id: String(anna._id), greeting: "Szia, Mónika!", sub: "MVM Démász", at: expect.any(String) }]);
+    expect(next.arrivals).toEqual([{ id: String(anna._id), greeting: "Szia, Mónika!", name: "Horváthné Kostyó Mónika", sub: "MVM Démász", at: expect.any(String) }]);
 
     // Nothing private on the wire: no registration number, e-mail or raw answers.
     const wire = JSON.stringify(next);
     expect(wire).not.toContain("REG-");
     expect(wire).not.toContain("@example.com");
-    expect(wire).not.toContain("Horváthné");
+    // The full name is on the wire only for the name cloud, which shows it; with the cloud off only the greeting text is.
+    await EventModel.updateOne({ _id: eventId }, { $set: { [`modules.${CHECKIN_DISPLAY}.config.nameCloud`]: "no" } });
+    const cloudOff = JSON.stringify(await displayFeed(token, opened.cursor));
+    expect(cloudOff).not.toContain("Horváthné");
+    expect(cloudOff).toContain("Szia, Mónika!");
+    await EventModel.updateOne({ _id: eventId }, { $unset: { [`modules.${CHECKIN_DISPLAY}.config.nameCloud`]: 1 } });
 
     await checkIn(bela._id);
     const later = (await displayFeed(token, next.cursor))!;
@@ -122,10 +129,10 @@ describe("check-in display", () => {
       const v = await voucher(eventId, `Vendég ${String(i).padStart(2, "0")}`);
       await checkIn(v._id, new Date(base + i * 10));
     }
-    const page1 = (await displayFeed(token, opened.cursor, new Date(base + 1000)))!;
+    const page1 = (await displayFeed(token, opened.cursor, { now: new Date(base + 1000) }))!;
     expect(page1.arrivals).toHaveLength(10);
     expect(page1.arrivals[0]!.greeting).toBe("Szia, 00!");
-    const page2 = (await displayFeed(token, page1.cursor, new Date(base + 1000)))!;
+    const page2 = (await displayFeed(token, page1.cursor, { now: new Date(base + 1000) }))!;
     const seen = new Set(page1.arrivals.map((a) => a.id));
     const fresh = page2.arrivals.filter((a) => !seen.has(a.id)).map((a) => a.greeting);
     expect(fresh).toEqual(["Szia, 10!", "Szia, 11!", "Szia, 12!"]);
@@ -140,5 +147,116 @@ describe("check-in display", () => {
     expect(feed.count).toBe(0);
     expect(feed.arrivals).toEqual([expect.objectContaining({ greeting: "Szia, Anna!", test: true })]);
     expect(await VoucherModel.countDocuments({})).toBe(0);
+  });
+
+  describe("entrances (gates)", () => {
+    async function gateEvent(extra: Record<string, unknown> = {}) {
+      const id = await makeEvent({ [CHECKIN_DISPLAY]: { enabled: true, config: { greeting: "{{name}}", gates: "A, B", ...extra } } });
+      return { id, token: tokenOf(await issueDisplayToken(orgId, id, null)) };
+    }
+
+    it("records the entrance on check-in and clears it on undo", async () => {
+      const { id } = await gateEvent();
+      const guest = await voucher(id, "Kovács Anna");
+      const checkedIn = await voucherRepository.checkIn(String(guest._id), "door", "A");
+      expect(checkedIn?.checkedInGate).toBe("A");
+      const reverted = await voucherRepository.revertCheckIn(String(guest._id));
+      expect(reverted?.checkedInGate).toBeNull();
+    });
+
+    it("an entrance's screen greets its own arrivals and those without an entrance; the counter counts every entrance by default", async () => {
+      const { id, token } = await gateEvent();
+      const opened = (await displayFeed(token, null, { gate: "a" }))!;
+      expect(opened.gate).toBe("A");
+      const atA = await voucher(id, "Kovács Anna");
+      const atB = await voucher(id, "Tóth Béla");
+      const noGate = await voucher(id, "Nagy Cecília");
+      await voucherRepository.checkIn(String(atA._id), null, "A");
+      await voucherRepository.checkIn(String(atB._id), null, "B");
+      await voucherRepository.checkIn(String(noGate._id), null, null);
+
+      const a = (await displayFeed(token, opened.cursor, { gate: "A" }))!;
+      expect(a.arrivals.map((arrival) => arrival.name).sort()).toEqual(["Kovács Anna", "Nagy Cecília"]);
+      expect(a.count).toBe(3);
+      const b = (await displayFeed(token, opened.cursor, { gate: "B" }))!;
+      expect(b.arrivals.map((arrival) => arrival.name).sort()).toEqual(["Nagy Cecília", "Tóth Béla"]);
+      // No gate, or one the event doesn't have: every entrance (the T-6 screen).
+      const all = (await displayFeed(token, opened.cursor))!;
+      expect(all.gate).toBeNull();
+      expect(all.arrivals).toHaveLength(3);
+      expect((await displayFeed(token, opened.cursor, { gate: "Z" }))!.arrivals).toHaveLength(3);
+    });
+
+    it("counts only its own entrance when asked to", async () => {
+      const { id, token } = await gateEvent({ counterScope: "gate" });
+      const atA = await voucher(id, "Kovács Anna");
+      const atB = await voucher(id, "Tóth Béla");
+      await voucherRepository.checkIn(String(atA._id), null, "A");
+      await voucherRepository.checkIn(String(atB._id), null, "B");
+      expect((await displayFeed(token, null, { gate: "A" }))!.count).toBe(1);
+      expect((await displayFeed(token, null))!.count).toBe(2);
+    });
+
+    it("fills the name cloud with the names already in at this entrance (names only), oldest first", async () => {
+      const { id, token } = await gateEvent();
+      const base = Date.now() - 60_000;
+      const first = await voucher(id, "Kovács  Anna");
+      const second = await voucher(id, "Tóth Béla");
+      const other = await voucher(id, "Nagy Cecília");
+      await voucher(id, "Még Nem Jött");
+      await VoucherModel.updateOne({ _id: first._id }, { $set: { status: "checked_in", checkedInAt: new Date(base), checkedInGate: "A" } });
+      await VoucherModel.updateOne({ _id: second._id }, { $set: { status: "checked_in", checkedInAt: new Date(base + 1000) } });
+      await VoucherModel.updateOne({ _id: other._id }, { $set: { status: "checked_in", checkedInAt: new Date(base + 2000), checkedInGate: "B" } });
+
+      expect((await displayFeed(token, null, { gate: "A" }))!.cloud).toBeUndefined();
+      const feed = (await displayFeed(token, null, { gate: "A", cloud: true }))!;
+      expect(feed.cloud).toEqual([
+        { id: String(first._id), name: "Kovács Anna" },
+        { id: String(second._id), name: "Tóth Béla" },
+      ]);
+      expect(JSON.stringify(feed)).not.toMatch(/REG-|@example\.com|Démász/);
+      expect((await displayFeed(token, null, { cloud: true }))!.cloud).toHaveLength(3);
+
+      await EventModel.updateOne({ _id: id }, { $set: { [`modules.${CHECKIN_DISPLAY}.config.nameCloud`]: "no" } });
+      expect((await displayFeed(token, null, { cloud: true }))!.cloud).toBeUndefined();
+    });
+  });
+
+  it("stores an uploaded background as WebP in the module config, serves it by token, keeps it from the sweep, and removes it", async () => {
+    const token = tokenOf(await issueDisplayToken(orgId, eventId, null));
+    const png = await sharp({ create: { width: 4000, height: 2250, channels: 3, background: { r: 240, g: 160, b: 80 } } }).png().toBuffer();
+    const ref = await setDisplayBackground(orgId, eventId, png, "u1");
+    expect(ref).toMatch(/^\/media\/[a-f0-9]{64}\.webp$/);
+
+    const event = await EventModel.findById(eventId).lean();
+    const state = (event!.modules as Record<string, { enabled: boolean; config: Record<string, string> }>)[CHECKIN_DISPLAY]!;
+    expect(state.enabled).toBe(true);
+    expect(state.config).toMatchObject({ greeting: "Szia, {{firstName}}!", backgroundImage: ref });
+    expect((await getDisplay(token))!.config.backgroundImage).toBe(ref);
+
+    const served = (await displayBackground(token))!;
+    expect(served.contentType).toBe("image/webp");
+    const meta = await sharp(served.data).metadata();
+    expect([meta.width, meta.height]).toEqual([3840, 2160]);
+    expect(await eventDisplayBackground(orgId, eventId)).not.toBeNull();
+    await expect(eventDisplayBackground(new Types.ObjectId().toString(), eventId)).rejects.toThrow(/not found/i);
+    expect((await collectReferencedBlobs()).has(parseMediaRef(ref)!)).toBe(true);
+
+    await expect(setDisplayBackground(orgId, eventId, Buffer.from("not a picture"), null)).rejects.toThrow(/picture/i);
+
+    await setDisplayBackground(orgId, eventId, null, "u1");
+    expect((await getDisplay(token))!.config.backgroundImage).toBe("");
+    expect(await displayBackground(token)).toBeNull();
+    expect((await collectReferencedBlobs()).has(parseMediaRef(ref)!)).toBe(false);
+  });
+
+  it("pins the module on when the event inherited it", async () => {
+    const inherited = await makeEvent({});
+    await OrganizationModel.updateOne({ _id: orgId }, { $set: { [`modules.${CHECKIN_DISPLAY}.enabled`]: true } });
+    const png = await sharp({ create: { width: 32, height: 18, channels: 3, background: "#ffffff" } }).png().toBuffer();
+    // Not on for the event (the module isn't on by default): nothing to keep on.
+    await setDisplayBackground(orgId, inherited, png, null);
+    const state = ((await EventModel.findById(inherited).lean())!.modules as Record<string, { enabled: boolean }>)[CHECKIN_DISPLAY]!;
+    expect(state.enabled).toBe(false);
   });
 });
