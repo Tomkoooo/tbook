@@ -7,6 +7,7 @@ import {
   BUS_WAITLIST_VALUE,
   attendeeAwaitsBus,
   attendeeOnBusWaitlist,
+  busConditionChoices,
   busForAttendee,
   busWaitlistValue,
   busRouteFields,
@@ -120,6 +121,11 @@ export function registerBusTransportModule(): void {
         meta: { waitlist: true, routeId: String(route._id), routeName: route.city, code: route.code },
       }));
       return [...choices, ...waitFor, { value: BUS_WAITLIST_VALUE, label: BUS_WAITLIST_LABEL, remaining: null, disabled: false, meta: { waitlist: true } }];
+    },
+    // Email conditions: every bus (inactive and full ones too), one pick per bus covering all its stops.
+    async conditionChoices(ctx) {
+      const routes = await listRoutes(String(ctx.event._id));
+      return routes.length === 0 ? [] : busConditionChoices(routes);
     },
   });
 
