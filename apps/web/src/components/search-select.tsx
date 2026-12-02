@@ -204,7 +204,8 @@ export function SearchSelect({
               value={current}
               required={required}
               disabled={disabled}
-              readOnly
+              // Not readOnly: readonly inputs skip `required` validation. Changes come only from pick().
+              onChange={() => undefined}
               tabIndex={-1}
               aria-hidden
               className="pointer-events-none absolute bottom-0 left-0 h-px w-full opacity-0"
