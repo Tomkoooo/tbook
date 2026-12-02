@@ -118,6 +118,20 @@ right columns on the first paint — no jump after hydration.
   the cell renderers (render functions can't cross from a server page). Give it a stable `tableId`.
 - `mode="server"` (default): the page maps the URL to its query (`parseDataTableQuery`) and passes one
   page of rows + `total`. `mode="client"`: pass every row; the engine searches/filters/sorts in memory.
+- **Rows open on a click anywhere** (`rowHref`, may return `undefined` for a row without a target):
+  links, buttons, inputs, checkboxes and anything marked `data-row-ignore` keep their own clicks; text
+  selection doesn't open the row; the row is focusable and opens with Enter / Space; Ctrl/Cmd/middle
+  click opens a new tab (`data-table/row-click.ts`).
+- **Bulk actions**: `bulkActions` (`{ key, label, icon?, options?, confirm?, run(keys, value?) }`) and/or
+  `onBulkSet(columnKey, keys, value)` with `bulkEditable` on enum / select columns turn the row
+  checkboxes on; a sticky "N selected" bar runs them after a confirm and shows the result. The
+  selection clears when the search or filters change. The server action runs the single-row action
+  per row with `lib/bulk.ts` `runBulk` (max `BULK_MAX` = 200; `bulkValue` checks a set value), so
+  permission checks, rules, history and e-mails still apply per row. Never write a status in bulk
+  behind the per-row rules.
+- **Colours**: status columns use `badgeTones` from the `*_STATUS_TONES` maps (`lib/status-tones.ts`;
+  tone meanings in AGENTS.md); problem rows (overdue, failing, missing data) use `rowIssues`
+  (`{ tone, message, columnKey? }`), unit-tested next to the list.
 - `SimpleTable` (`components/simple-table.tsx`) is the static, server-rendered table for small
   read-only tables on dashboards — not for lists.
 - Bookings has two views over the same data: **Bookings** (a row per purchase) and **Attendees**

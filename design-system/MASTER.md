@@ -51,6 +51,7 @@ Brand is exactly two tokens (template rule 4). A customer's colours replace thes
 | `--background` / `--foreground` | `oklch(1 0 0)` / `oklch(0.141 0.005 285.823)` (19.9:1) | `oklch(0.141 0.005 285.823)` / `oklch(0.985 0 0)` |
 | `--card`, `--popover` (+ `-foreground`) | white / foreground | `oklch(0.21 0.006 285.885)` / `oklch(0.985 0 0)` |
 | `--muted` | `oklch(0.967 0.001 286.375)` | `oklch(0.274 0.006 286.033)` |
+| `--card-header` (`bg-card-header`) | `oklch(0.94 0.004 286.375)` | `oklch(0.26 0.006 286.033)` |
 | `--muted-foreground` | `oklch(0.54 0.016 285.938)` (4.6:1 on muted, 5.1:1 on white) | `oklch(0.705 0.015 286.067)` |
 | `--accent` / `--accent-foreground` | = muted / `oklch(0.21 0.006 285.885)` | = muted / `oklch(0.985 0 0)` |
 | `--destructive` | `oklch(0.577 0.245 27.325)` (white on it 4.76:1) | `oklch(0.704 0.191 22.216)` |
@@ -258,7 +259,7 @@ Build pages from these plus `components/ui/*`. Don't use raw HTML controls or on
 | `KpiTile`, `KpiGrid` | Headline number: `label`, `value`, `hint`, `tone`, `icon`, `href`. `KpiGrid cols` 2-6 |
 | `Stat`, `StatGrid` | Original KPI API, now thin wrappers over `KpiTile` / `KpiGrid` |
 | `Panel` | Dashboard card with optional "All" link (`href`, `hrefLabel`), `actions`, `flush`, `footer` |
-| `SectionCard` | Titled card: `title`, `description`, `icon`, `actions`, `flush`, `footer`, `id` |
+| `SectionCard` | Titled card: `title`, `description`, `icon`, `actions`, `flush`, `footer`, `id`. The header is a tinted band (`--card-header`, `<CardHeader band>`) so stacked cards stay apart (tCrm 1.1.0) |
 | `DataTable` | Compact table: `columns`, `rows`, `rowKey`, `sort`, `density`, `maxHeight`, `mobileCards`, `empty`, `rowClassName` |
 | `FilterBar` | GET-form filter strip with "More filters", Apply / Clear |
 | `EmptyState` | `title`, `hint`, `icon`, `action`, `variant` inline / panel / hero |
@@ -267,7 +268,7 @@ Build pages from these plus `components/ui/*`. Don't use raw HTML controls or on
 | `ThemeToggle` | Light / Dark / System switch for the header (`next-themes`; the `ThemeProvider` is in the root layout) |
 | `LinkPagination` | URL-driven paging |
 | `DescriptionList` | Label/value detail rows |
-| `FormField`, `NativeSelect`, `CheckboxField` | Form rows that submit through FormData |
+| `FormField`, `SearchSelect`, `SearchMultiSelect`, `CheckboxField` | Form rows that submit through FormData. `SearchSelect` is every choice list: always searchable, native-select props (`NativeSelect` is its old name); no raw `<select>` (`npm run verify:native-select`) |
 | `lib/status-tones.ts` | The only place a status picks its colour |
 | `lib/table-sort.ts` | `parseSort`, `nextSortDir`, `hrefWithParams`, `sortRows` for URL-driven sorting |
 
