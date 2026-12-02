@@ -11,11 +11,14 @@ import { Label } from "@/components/ui/label";
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { NativeSelect } from "@/components/form-bits";
+import { SearchSelect } from "@/components/search-select";
+import { TONE_CLASSES } from "@/lib/status-tones";
 import { cn } from "@/lib/utils";
+import { bulkConfirmText, bulkDoneCount, resolveBulkActions, type ResolvedBulkAction } from "./bulk-actions";
 import { activeFilterCount, applyClientQuery, parseSort, withParams } from "./query";
 import { tablePrefsCookie } from "./prefs";
-import { PAGE_SIZES, type ColumnDef, type DataTableQuery, type RowIssue, type TablePrefs } from "./types";
+import { hasTextSelection, isInteractiveTarget, isNewTabClick, isRowActivationKey } from "./row-click";
+import { PAGE_SIZES, type BulkActionResult, type ColumnDef, type DataTableBulkAction, type DataTableQuery, type RowIssue, type TablePrefs } from "./types";
 
 export interface DataTableProps<T extends Record<string, unknown>> {
   /** Stable and unique (`<module>-<list>`): the viewer's column/page-size choices hang on it. */
@@ -32,8 +35,18 @@ export interface DataTableProps<T extends Record<string, unknown>> {
   /** The viewer's saved columns / page size (read from the cookie by the page, so the first paint is right). */
   prefs?: TablePrefs;
   rowKey?: (row: T) => string;
-  rowHref?: (row: T) => string;
+  /** The whole row opens this (click, Enter/Space; Ctrl/Cmd/middle click = new tab). `undefined` = the row has no target. */
+  rowHref?: (row: T) => string | undefined;
   rowIssues?: (row: T) => RowIssue[];
+  /** Row checkboxes. On by itself when there are bulk actions. */
+  selectable?: boolean;
+  /** Controlled selection (row keys); otherwise the table keeps it and clears it when the search or filters change. */
+  selectedRowKeys?: string[];
+  onSelectedRowKeysChange?: (keys: string[]) => void;
+  /** Actions on the selected rows, shown in a sticky "N selected" bar. */
+  bulkActions?: DataTableBulkAction<T>[];
+  /** Shortcut for status-like columns: a "Change <label>" action per `bulkEditable` column. */
+  onBulkSet?: (columnKey: string, keys: string[], value: string) => Promise<BulkActionResult>;
   toolbarLeading?: ReactNode;
   toolbarExtra?: ReactNode;
   /** Server mode: a link that downloads the whole filtered list (CSV). Client mode builds a CSV itself. */
@@ -107,6 +120,11 @@ function DataTableRoot<T extends Record<string, unknown>>({
   rowKey,
   rowHref,
   rowIssues,
+  selectable: selectableProp,
+  selectedRowKeys: selectedRowKeysProp,
+  onSelectedRowKeysChange,
+  bulkActions,
+  onBulkSet,
   toolbarLeading,
   toolbarExtra,
   exportHref,
@@ -198,7 +216,61 @@ function DataTableRoot<T extends Record<string, unknown>>({
   const compact = variant === "compact";
   const first = totalRows === 0 ? 0 : (page - 1) * query.pageSize + 1;
   const last = Math.min(page * query.pageSize, totalRows);
-  const colSpan = Math.max(shown.length, 1);
+
+  // Selection and bulk actions (tCrm template 1.2.0).
+  const bulkEnabled = (bulkActions?.length ?? 0) > 0 || (Boolean(onBulkSet) && columns.some((column) => column.bulkEditable));
+  const selectable = Boolean(selectableProp) || bulkEnabled;
+  const [innerSelected, setInnerSelected] = useState<string[]>([]);
+  const selected = selectedRowKeysProp ?? innerSelected;
+  const setSelected = (keys: string[]) => (onSelectedRowKeysChange ? onSelectedRowKeysChange(keys) : setInnerSelected(keys));
+  const [bulkRunning, setBulkRunning] = useState(false);
+  const [bulkResult, setBulkResult] = useState<{ tone: "success" | "warning" | "danger"; message: string } | null>(null);
+  const pageKeys = rows.map((row, index) => keyOf(row, index));
+  const allPageSelected = pageKeys.length > 0 && pageKeys.every((key) => selected.includes(key));
+  const somePageSelected = !allPageSelected && pageKeys.some((key) => selected.includes(key));
+  const selectedRows = rows.filter((row, index) => selected.includes(keyOf(row, index)));
+  const resolvedBulkActions = bulkEnabled ? resolveBulkActions(columns, bulkActions, onBulkSet, selectedRows) : [];
+
+  // A different search or filter set is a different list: the selection doesn't carry over.
+  const selectionScope = useMemo(() => {
+    const params = new URLSearchParams(searchParams.toString());
+    for (const key of ["page", "sort", "pageSize"]) params.delete(key);
+    return params.toString();
+  }, [searchParams]);
+  useEffect(() => {
+    if (!onSelectedRowKeysChange) setInnerSelected([]);
+  }, [selectionScope]);
+
+  const runBulkAction = async (action: ResolvedBulkAction, value: string | undefined) => {
+    if (selected.length === 0 || bulkRunning) return;
+    const optionLabel = action.options?.find((option) => option.value === value)?.label;
+    if (!window.confirm(bulkConfirmText(action.confirm, selected.length, action.label, optionLabel))) return;
+    setBulkRunning(true);
+    setBulkResult(null);
+    try {
+      const result = await action.run(selected, value);
+      const done = bulkDoneCount(result, selected.length);
+      const failed = selected.length - done;
+      setBulkResult({
+        tone: result.ok && failed <= 0 ? "success" : done > 0 ? "warning" : "danger",
+        message: result.message ?? (done > 0 ? `${done} changed${failed > 0 ? `, ${failed} failed` : ""}.` : "The action failed."),
+      });
+      setSelected([]);
+      router.refresh();
+    } catch {
+      setBulkResult({ tone: "danger", message: "The action failed." });
+    } finally {
+      setBulkRunning(false);
+    }
+  };
+
+  // The whole row opens its target; controls inside it keep their own clicks.
+  const openRow = (href: string, newTab: boolean) => {
+    if (newTab) window.open(href, "_blank", "noopener");
+    else router.push(href);
+  };
+
+  const colSpan = Math.max(shown.length, 1) + (selectable ? 1 : 0);
 
   return (
     <div className="bg-card overflow-hidden rounded-xl border shadow-xs" aria-busy={pending}>
@@ -277,10 +349,58 @@ function DataTableRoot<T extends Record<string, unknown>>({
         </div>
       ) : null}
 
+      {bulkResult ? (
+        <div role="status" className={cn("flex items-center gap-2 border-b px-3 py-2 text-sm", TONE_CLASSES[bulkResult.tone].soft)}>
+          <span className="flex-1">{bulkResult.message}</span>
+          <Button variant="ghost" size="icon" className="size-7" aria-label="Dismiss" onClick={() => setBulkResult(null)}>
+            <X />
+          </Button>
+        </div>
+      ) : null}
+
+      {selectable && selected.length > 0 && resolvedBulkActions.length > 0 ? (
+        <div role="toolbar" aria-label="Bulk actions" className="bg-muted sticky top-0 z-20 flex flex-wrap items-center gap-2 border-b px-3 py-2 text-sm">
+          <span className="font-medium tabular-nums">{selected.length} selected</span>
+          {resolvedBulkActions.map((action) =>
+            action.options ? (
+              <SearchSelect
+                key={action.key}
+                aria-label={action.label}
+                disabled={bulkRunning}
+                value=""
+                className="h-8 w-48"
+                onValueChange={(value) => {
+                  if (value) void runBulkAction(action, value);
+                }}
+                options={[{ value: "", label: `${action.label}…` }, ...action.options]}
+              />
+            ) : (
+              <Button key={action.key} variant="outline" size="sm" disabled={bulkRunning} onClick={() => void runBulkAction(action, undefined)}>
+                {action.icon}
+                {action.label}
+              </Button>
+            ),
+          )}
+          <Button variant="ghost" size="sm" className="ml-auto" disabled={bulkRunning} onClick={() => setSelected([])}>
+            Clear selection
+          </Button>
+        </div>
+      ) : null}
+
       <div className={cn("transition-opacity", pending && "opacity-60")}>
         <Table className={cn(compact ? "text-xs" : "text-sm")}>
           <TableHeader>
             <TableRow className="hover:bg-transparent">
+              {selectable ? (
+                <TableHead className="bg-muted/40 w-8">
+                  <Checkbox
+                    aria-label="Select all rows on this page"
+                    checked={allPageSelected ? true : somePageSelected ? "indeterminate" : false}
+                    disabled={rows.length === 0}
+                    onCheckedChange={() => setSelected(allPageSelected ? selected.filter((key) => !pageKeys.includes(key)) : [...new Set([...selected, ...pageKeys])])}
+                  />
+                </TableHead>
+              ) : null}
               {shown.map((column) => {
                 const active = sort?.key === column.key ? sort.dir : null;
                 const label = column.label || column.columnPickerLabel || "";
@@ -310,25 +430,54 @@ function DataTableRoot<T extends Record<string, unknown>>({
               rows.map((row, index) => {
                 const issues = rowIssues?.(row) ?? [];
                 const worst = issues.find((issue) => issue.tone === "danger") ?? issues[0];
+                // The icon goes in the issue's column when it is shown, else in the first cell.
+                const issueColumn = worst?.columnKey && shown.some((column) => column.key === worst.columnKey) ? worst.columnKey : shown[0]?.key;
                 const href = rowHref?.(row);
+                const key = keyOf(row, index);
+                const isSelected = selectable && selected.includes(key);
                 return (
                   <TableRow
-                    key={keyOf(row, index)}
+                    key={key}
+                    data-state={isSelected ? "selected" : undefined}
                     className={cn(
-                      href && "cursor-pointer",
+                      href && "focus-visible:ring-ring cursor-pointer focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset",
                       worst?.tone === "danger" && "bg-danger-soft/50 hover:bg-danger-soft",
                       worst?.tone === "warning" && "bg-warning-soft/50 hover:bg-warning-soft",
                     )}
+                    tabIndex={href ? 0 : undefined}
                     onClick={
                       href
                         ? (event) => {
-                            if ((event.target as HTMLElement).closest("a,button,input,select,label,[role=checkbox]")) return;
-                            router.push(href);
+                            if (isInteractiveTarget(event.target) || hasTextSelection()) return;
+                            openRow(href, isNewTabClick(event));
+                          }
+                        : undefined
+                    }
+                    onAuxClick={
+                      href
+                        ? (event) => {
+                            if (event.button !== 1 || isInteractiveTarget(event.target)) return;
+                            openRow(href, true);
+                          }
+                        : undefined
+                    }
+                    onKeyDown={
+                      href
+                        ? (event) => {
+                            // Only when the row itself has focus, not a control inside it.
+                            if (event.target !== event.currentTarget || !isRowActivationKey(event.key)) return;
+                            event.preventDefault();
+                            openRow(href, false);
                           }
                         : undefined
                     }
                   >
-                    {shown.map((column, columnIndex) => {
+                    {selectable ? (
+                      <TableCell className="w-8">
+                        <Checkbox aria-label={`Select row ${index + 1}`} checked={isSelected} onCheckedChange={() => setSelected(isSelected ? selected.filter((candidate) => candidate !== key) : [...selected, key])} />
+                      </TableCell>
+                    ) : null}
+                    {shown.map((column) => {
                       const value = row[column.key];
                       const content = column.render ? (
                         column.render(value, row)
@@ -345,7 +494,7 @@ function DataTableRoot<T extends Record<string, unknown>>({
                       );
                       return (
                         <TableCell key={column.key} className={cn(column.align === "right" && "text-right", column.align === "center" && "text-center", column.className)}>
-                          {columnIndex === 0 && worst ? (
+                          {column.key === issueColumn && worst ? (
                             <span className="inline-flex items-center gap-1.5" title={worst.message}>
                               <TriangleAlert className={cn("size-3.5 shrink-0", worst.tone === "danger" ? "text-danger" : "text-warning")} />
                               {content}
@@ -369,13 +518,13 @@ function DataTableRoot<T extends Record<string, unknown>>({
           <span>{totalRows === 0 ? "0 results" : `${first}–${last} of ${totalRows}`}</span>
           <label className="flex items-center gap-1.5">
             <span className="sr-only sm:not-sr-only">Rows</span>
-            <NativeSelect value={query.pageSize} onChange={(event) => changePageSize(Number(event.target.value))} aria-label="Rows per page" className="h-8 w-20 text-sm">
+            <SearchSelect value={query.pageSize} onChange={(event) => changePageSize(Number(event.target.value))} aria-label="Rows per page" className="h-8 w-20 text-sm">
               {PAGE_SIZES.map((size) => (
                 <option key={size} value={size}>
                   {size}
                 </option>
               ))}
-            </NativeSelect>
+            </SearchSelect>
           </label>
         </div>
         {pageCount > 1 ? (
@@ -465,11 +614,11 @@ function FiltersSheet<T>({ open, onClose, columns, query, onApply }: { open: boo
                 return (
                   <div key={column.key} className="grid gap-1.5">
                     <Label htmlFor={id}>{column.label}</Label>
-                    <NativeSelect id={id} value={values[0] ?? ""} onChange={(event) => set(column.key, event.target.value ? [event.target.value] : [])}>
+                    <SearchSelect id={id} value={values[0] ?? ""} onChange={(event) => set(column.key, event.target.value ? [event.target.value] : [])}>
                       <option value="">Any</option>
                       <option value="true">Yes</option>
                       <option value="false">No</option>
-                    </NativeSelect>
+                    </SearchSelect>
                   </div>
                 );
               }
@@ -525,7 +674,7 @@ function SortSheet<T>({ open, onClose, columns, sort, onApply }: { open: boolean
         <div className="grid gap-4 px-4">
           <div className="grid gap-1.5">
             <Label htmlFor="sort-column">Column</Label>
-            <NativeSelect id="sort-column" value={key} onChange={(event) => setKey(event.target.value)}>
+            <SearchSelect id="sort-column" value={key} onChange={(event) => setKey(event.target.value)}>
               <option value="">Default order</option>
               {columns
                 .filter((column) => column.sortable)
@@ -534,14 +683,14 @@ function SortSheet<T>({ open, onClose, columns, sort, onApply }: { open: boolean
                     {column.label || column.columnPickerLabel || column.key}
                   </option>
                 ))}
-            </NativeSelect>
+            </SearchSelect>
           </div>
           <div className="grid gap-1.5">
             <Label htmlFor="sort-dir">Direction</Label>
-            <NativeSelect id="sort-dir" value={dir} onChange={(event) => setDir(event.target.value as "asc" | "desc")} disabled={!key}>
+            <SearchSelect id="sort-dir" value={dir} onChange={(event) => setDir(event.target.value as "asc" | "desc")} disabled={!key}>
               <option value="asc">Ascending (A → Z, oldest first)</option>
               <option value="desc">Descending (Z → A, newest first)</option>
-            </NativeSelect>
+            </SearchSelect>
           </div>
         </div>
         <SheetFooter className="flex-row gap-2">

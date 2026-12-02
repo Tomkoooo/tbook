@@ -38,6 +38,41 @@ export interface ColumnDef<T> {
   exportValue?: (row: T) => string | number | Date | null | undefined;
   /** `false` = left out of the export (action buttons). */
   exportable?: boolean;
+  /**
+   * Enum or select-filter column: with `onBulkSet` on the table, the selected
+   * rows can be set to one of its values at once ("Change <label>" in the bulk
+   * bar). The values are `bulkOptions`, else `enumValues` (select-filter
+   * columns also offer "(empty)").
+   */
+  bulkEditable?: boolean;
+  /** Values the bulk bar offers for this column, when they differ from `enumValues`. */
+  bulkOptions?: BulkActionOption[];
+}
+
+/** Result of a bulk run: `done` rows went through, the rest failed (`message` says why). */
+export interface BulkActionResult {
+  ok: boolean;
+  message?: string;
+  /** Rows done; defaults to all selected rows when `ok`, none otherwise. */
+  done?: number;
+}
+
+export interface BulkActionOption {
+  value: string;
+  label: string;
+}
+
+/** An action on the selected rows, shown in the bulk bar. */
+export interface DataTableBulkAction<T> {
+  key: string;
+  label: string;
+  icon?: ReactNode;
+  /** Values to choose from (a fixed list, or computed from the selected rows); none = a plain button. */
+  options?: BulkActionOption[] | ((rows: T[]) => BulkActionOption[]);
+  /** Confirmation text; `{n}` = number of selected rows. Default: "{n} selected rows: <label>. Continue?" */
+  confirm?: string;
+  /** Runs on the server per row (`lib/bulk.ts` `runBulk`), so each row's own checks and history apply. */
+  run: (keys: string[], value?: string) => Promise<BulkActionResult>;
 }
 
 export interface DataTableQuery {
@@ -53,6 +88,8 @@ export interface DataTableQuery {
 export interface RowIssue {
   tone: "warning" | "danger";
   message: string;
+  /** The cell that gets the warning icon; default: the first visible column. */
+  columnKey?: string;
 }
 
 export interface TablePrefs {

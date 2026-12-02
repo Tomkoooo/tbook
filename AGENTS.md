@@ -46,15 +46,25 @@ Run typecheck, lint and both test suites before calling work done.
 
 **UI (console).** Use shadcn components (`apps/web/src/components/ui`) and the
 app building blocks in `apps/web/src/components` (`PageTitle`, `SectionCard`,
-`FormField`, `NativeSelect`, `CheckboxField`, `Notice`, `StickyFormFooter`,
+`FormField`, `SearchSelect`, `CheckboxField`, `Notice`, `StickyFormFooter`,
 `RichTextEditor`, `ImageManager`, …). No raw `<button>`/`<input>`/`<table>`, no
 inline styles, no one-off CSS classes. Colours come only from semantic
 tokens (`bg-card`, `text-muted-foreground`, `bg-success-muted`); status colours
 come from `lib/status-tones.ts`. Long forms end with `StickyFormFooter`.
 
+**Choice lists are searchable.** Every choice list is `SearchSelect` /
+`SearchMultiSelect` (`components/search-select.tsx`): same `<option>` children,
+`name`, `value`/`defaultValue`, `required` and `onChange(e.target.value)` as a
+native select, so Server Action and GET forms work unchanged. `NativeSelect`
+(`form-bits.tsx`) is only the old name of `SearchSelect`; new code imports
+`SearchSelect`. A raw `<select>` needs a `native-select-ok` comment with the
+reason; `npm run verify:native-select` (CI and pre-push) enforces it.
+
 **Console routes carry the business context.** Event tools live under `/admin/events/[eventId]/…`, group tools (hotels) under `/admin/groups/[groupId]/…`. Build links with `lib/event-routes.ts` (`eventPath`, `groupPath`) — never `?eventId=` — and start every event page with `requireEvent` + `requireEventModule` (`lib/require-module.tsx`). Sidebar, tabs, ⌘K and the home page all read one registry (`lib/nav-config.ts`, `lib/event-tools.ts`).
 
-**Lists use the DataTable engine** (`components/data-table`, docs in `docs/console-structure.md`): serializable `columns`, a `"use client"` wrapper with the renderers, URL state, a stable `tableId`. Never hand-roll a filter form or a bare table for a list.
+**Lists use the DataTable engine** (`components/data-table`, docs in `docs/console-structure.md`): serializable `columns`, a `"use client"` wrapper with the renderers, URL state, a stable `tableId`. Never hand-roll a filter form or a bare table for a list. A row with a target opens on a click anywhere (`rowHref`; no separate "Open" button). Bulk changes go through `bulkActions` / `onBulkSet`, and the server action runs the single-row action per row with `lib/bulk.ts` `runBulk` (max 200), so each row keeps its permission check, rules and history.
+
+**Table colours mean the same everywhere.** A status column gets `badgeTones` from a `*_STATUS_TONES` map in `lib/status-tones.ts`: `danger` = expired, failed, cancelled · `warning` = due soon or needs attention · `success` = done, paid, fine · `info` = in progress, open, active · `neutral` = closed, archived, draft, no data (`note` = log or comment). A list with dates flags problem rows with `rowIssues` (tinted row + icon, `columnKey` picks the cell), not an extra column. No raw palette colours in tables.
 
 **Server actions** re-check the permission themselves (`requireOrgPermission`)
 and return a plain `{ ok, message }` result for inline display. Never trust a
