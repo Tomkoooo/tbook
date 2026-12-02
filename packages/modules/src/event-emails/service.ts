@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import QRCode from "qrcode";
 import { Types } from "mongoose";
 import { ActionError } from "@tbook/actions";
-import { dataListRepository, eventGroupRepository, eventRepository, organizationRepository, voucherRepository, type IBooking, type IEvent } from "@tbook/db";
+import { VoucherModel, dataListRepository, eventGroupRepository, eventRepository, organizationRepository, voucherRepository, type IBooking, type IEvent, type IVoucher } from "@tbook/db";
 import { ELIGIBILITY_MATCH_OPS, isEligibilityMatchOp, matchesRuleConfig, normalizeListKey, type EligibilityRulesConfig } from "@tbook/domain";
 import type { AttendeeFieldDef, AttendeeFieldValue } from "@tbook/schemas";
 import {
@@ -98,6 +98,8 @@ export interface EventEmailInput {
   listMatchFieldKey?: string | null;
   conditions?: EligibilityRulesConfig | null;
   attachTicket?: boolean;
+  /** "Voucher to every guest": manual, registered guests only, each to their own address with their own ticket. */
+  ticketPerGuest?: boolean;
   active?: boolean;
   sortOrder?: number;
 }
@@ -130,6 +132,7 @@ async function cleanInput(organizationId: string, input: EventEmailInput) {
     listId = list._id as Types.ObjectId;
   }
   const conditions = !system && input.conditions && input.conditions.rules.length > 0 ? input.conditions : null;
+  const ticketPerGuest = trigger === "manual" && audience === "registered" && Boolean(input.ticketPerGuest);
   // An unknown op would match everyone (the engine lets it pass): refuse it instead.
   for (const rule of conditions?.rules ?? []) {
     if (!isEligibilityMatchOp(rule.op)) throw ActionError.validation(`Unknown condition "${String(rule.op)}" (use one of: ${ELIGIBILITY_MATCH_OPS.join(", ")}).`);
@@ -143,7 +146,8 @@ async function cleanInput(organizationId: string, input: EventEmailInput) {
     listId,
     listMatchFieldKey: audience === "list_unregistered" ? (input.listMatchFieldKey ?? null) : null,
     conditions,
-    attachTicket: !system && Boolean(input.attachTicket),
+    attachTicket: !system && (Boolean(input.attachTicket) || ticketPerGuest),
+    ticketPerGuest,
     active: input.active ?? true,
     sortOrder: input.sortOrder ?? 0,
   };
@@ -196,7 +200,8 @@ export interface RenderContext {
   extensionCtx: EventContext;
 }
 
-async function renderContextFor(event: IEvent): Promise<RenderContext> {
+/** @internal for ticket-per-guest.ts */
+export async function renderContextFor(event: IEvent): Promise<RenderContext> {
   const organizationId = String(event.organizationId ?? "");
   const groupId = event.groupId ? String(event.groupId) : null;
   const modules = await resolveModules({ organizationId: organizationId || null, groupId, event });
@@ -223,11 +228,17 @@ function baseValues(ctx: RenderContext): Record<string, string> {
   };
 }
 
-function attendeeEmailAddress(row: EventAttendee): string {
+/** The guest's own address: the answer to the registration form's first e-mail question ("" when none). */
+export function attendeeOwnEmail(row: Pick<EventAttendee, "booking" | "fields">): string {
   const schema = (row.booking.attendeeFieldSchema ?? []) as AttendeeFieldDef[];
   const emailField = schema.find((field) => field.type === "email");
   const own = emailField ? String(row.fields[emailField.key] ?? "").trim() : "";
-  return own || row.booking.customer?.email || "";
+  return own.includes("@") ? own : "";
+}
+
+/** Where an attendee's e-mail goes: their own address, else the booker's (not for a "voucher to every guest" e-mail). */
+function attendeeEmailAddress(row: EventAttendee, ownOnly = false): string {
+  return attendeeOwnEmail(row) || (ownOnly ? "" : row.booking.customer?.email || "");
 }
 
 interface OutgoingMessage {
@@ -240,6 +251,8 @@ interface OutgoingMessage {
   bookingId: string | null;
   /** For a test booking's attendee: "[TESZT] " subject. */
   test?: boolean;
+  /** The guest's ticket travels in it (PDF or QR): a successful send is logged on this voucher. */
+  voucherId?: string | null;
 }
 
 /** {{name}} / {{event}}: the names the modules' built-in texts use. */
@@ -247,8 +260,9 @@ function aliasValues(values: Record<string, string>): Record<string, string> {
   return { name: values.fullName ?? "", event: values.eventName ?? "" };
 }
 
-async function attendeeMessage(
-  email: IEventEmail,
+/** @internal for ticket-per-guest.ts */
+export async function attendeeMessage(
+  email: Pick<IEventEmail, "subject" | "body" | "attachTicket" | "ticketPerGuest">,
   ctx: RenderContext,
   row: EventAttendee,
   extra: Record<string, string> = {},
@@ -284,13 +298,14 @@ async function attendeeMessage(
   }
   return {
     recipientKey: row.attendeeKey,
-    to: attendeeEmailAddress(row),
+    to: attendeeEmailAddress(row, Boolean(email.ticketPerGuest)),
     name: row.displayName,
     subject: rendered.subject,
     html: rendered.html,
     attachments,
     bookingId: String(row.booking._id),
     test: Boolean(row.booking.isTest),
+    voucherId: voucher && attachments.length > 0 ? String(voucher._id) : null,
   };
 }
 
@@ -348,8 +363,53 @@ export async function countEmailRecipients(organizationId: string, emailId: stri
   const email = await getEventEmailForOrg(organizationId, emailId);
   const event = await eventRepository.findById(String(email.eventId));
   if (!event) return 0;
+  if (email.ticketPerGuest) return (await ticketPerGuestRows(email, String(event._id))).sendable.length;
   if (email.audience === "registered") return (await listEventAttendees(String(event._id))).filter((row) => matchesConditions(email, row)).length;
   return (await listRecipients(email, event)).length;
+}
+
+// ---- Voucher to every guest ------------------------------------------------------
+
+export interface TicketGuestRow {
+  row: EventAttendee;
+  /** The guest's own address ("" = none). */
+  to: string;
+  voucher: IVoucher | null;
+  /** Their ticket already reached their own address (any channel), per the voucher's delivery log. */
+  hasIt: boolean;
+}
+
+/** True when the voucher's log (or the older lastSentToEmail) shows the ticket reached `to`. */
+export function voucherReached(voucher: Pick<IVoucher, "deliveries" | "lastSentToEmail"> | null, to: string): boolean {
+  const address = to.trim().toLowerCase();
+  if (!voucher || !address) return false;
+  if ((voucher.lastSentToEmail ?? "").trim().toLowerCase() === address) return true;
+  return (voucher.deliveries ?? []).some((delivery) => delivery.to.trim().toLowerCase() === address);
+}
+
+/**
+ * Every live guest of the event matching the e-mail's conditions, split by
+ * whether a "voucher to every guest" send can reach them: `sendable` have
+ * their own address and an issued ticket; the others are listed so the
+ * organizer sees who can't get one.
+ */
+export async function ticketPerGuestRows(
+  email: Pick<IEventEmail, "conditions"> | null,
+  eventId: string,
+): Promise<{ sendable: TicketGuestRow[]; noAddress: TicketGuestRow[]; noTicket: TicketGuestRow[] }> {
+  const rows = (await listEventAttendees(eventId)).filter((row) => !email || matchesConditions(email as IEventEmail, row));
+  const vouchers = await VoucherModel.find({ eventId: new Types.ObjectId(eventId), status: { $ne: "void" }, isTest: { $ne: true }, attendeeIndex: { $gte: 0 } }).exec();
+  const byGuest = new Map(vouchers.map((voucher) => [`${String(voucher.bookingId)}:${voucher.attendeeIndex}`, voucher]));
+  const result = { sendable: [] as TicketGuestRow[], noAddress: [] as TicketGuestRow[], noTicket: [] as TicketGuestRow[] };
+  for (const row of rows) {
+    const voucher = byGuest.get(`${String(row.booking._id)}:${row.index}`) ?? null;
+    const to = attendeeOwnEmail(row);
+    const guest = { row, to, voucher, hasIt: voucherReached(voucher, to) };
+    if (!voucher) result.noTicket.push(guest);
+    else if (!to) result.noAddress.push(guest);
+    else result.sendable.push(guest);
+  }
+  return result;
 }
 
 // ---- Sending --------------------------------------------------------------------
@@ -382,6 +442,11 @@ async function deliverDetailed(email: IEventEmail, message: OutgoingMessage, mod
     }
   }
   if (mode !== "test" && !(temporary && opts.deferTemporary)) await logDelivery(email, message, mode, error, temporary);
+  if (!error && mode !== "test" && message.voucherId) {
+    await voucherRepository
+      .recordDelivery(message.voucherId, { to: message.to, name: message.name, via: "event_email" })
+      .catch((err) => console.error("[tbook] voucher delivery log failed", message.voucherId, err));
+  }
   return { ok: !error, temporary, error };
 }
 
@@ -619,7 +684,15 @@ async function runSend(email: IEventEmail, runnerId: string, opts: RunOptions): 
   const perMessageDelay = SEND_DELAY_MS > 0 && !opts.transporter && !defaultTransporter ? SEND_DELAY_MS : 0;
 
   const items: SendItem[] = [];
-  if (email.audience === "registered") {
+  /** Ticket-per-guest: guests whose ticket already reached their own address (skipped unless resendAll). */
+  const alreadyHaveTicket = new Set<string>();
+  if (email.ticketPerGuest) {
+    for (const guest of (await ticketPerGuestRows(email, String(event._id))).sendable) {
+      const row = guest.row;
+      if (guest.hasIt) alreadyHaveTicket.add(row.attendeeKey);
+      items.push({ key: row.attendeeKey, to: guest.to, name: row.displayName, bookingId: String(row.booking._id), build: () => attendeeMessage(email, ctx, row), row });
+    }
+  } else if (email.audience === "registered") {
     for (const row of await listEventAttendees(String(event._id))) {
       if (matchesConditions(email, row)) {
         items.push({ key: row.attendeeKey, to: attendeeEmailAddress(row), name: row.displayName, bookingId: String(row.booking._id), build: () => attendeeMessage(email, ctx, row), row });
@@ -649,6 +722,8 @@ async function runSend(email: IEventEmail, runnerId: string, opts: RunOptions): 
       else state.skipped += 1;
     } else if (done?.status === "failed" && !done.temporary && (thisRun || !resendFailed)) {
       state.failed += 1;
+    } else if (!resendAll && alreadyHaveTicket.has(item.key)) {
+      state.skipped += 1;
     } else {
       queue.push(item);
     }

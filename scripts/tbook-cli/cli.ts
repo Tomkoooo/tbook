@@ -32,8 +32,9 @@ Usage:
 Entities and actions:
   event     list | show | create | edit | archive | undo | groups
   group     list | edit | keys   (keys: API key hint, --reveal-preview, --rotate-preview, --rotate-api-key)
-  booking   list | show | resend-voucher | purge-test   (purge-test --event <id>: delete the event's
-            X-TBook-Test bookings, waitlist entries, claims, tickets, answers; no emails)
+  booking   list | show | resend-voucher | purge-test | ticket-audit   (purge-test --event <id>: delete the event's
+            X-TBook-Test bookings, waitlist entries, claims, tickets, answers; no emails. ticket-audit --event <id>
+            [--missing]: read-only, every guest's own address and whether their own ticket reached it)
   data      list | rows | append | delete-row   (data lists: append --list <id|name> --file <x.xlsx|csv>
             [--sheet <name>] [--map <column>=<A|1>]... [--from-row n] [--update] adds rows without replacing the
             list; delete-row --key <key> --confirm DELETE)
@@ -70,6 +71,7 @@ Examples:
   npx tsx scripts/tbook-cli/cli.ts booking resend-voucher --org horror-weeks --id <bookingId> \\
       --apply --prod-ack
   npx tsx scripts/tbook-cli/cli.ts booking purge-test --org eventstructure --event <eventId>
+  npx tsx scripts/tbook-cli/cli.ts booking ticket-audit --org eventstructure --event <eventId> --missing
   npx tsx scripts/tbook-cli/cli.ts booking purge-test --org eventstructure --event <eventId> \\
       --apply --prod-ack --confirm PURGE
 `;

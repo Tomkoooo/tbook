@@ -1,5 +1,6 @@
 import { Types, type QueryFilter } from "mongoose";
 import { buildWordSearchFilter } from "@tbook/schemas";
+import type { VoucherDelivery } from "@tbook/schemas";
 import { VoucherModel, type IVoucher } from "../models/voucher";
 
 export interface VoucherListFilter {
@@ -77,8 +78,26 @@ export const voucherRepository = {
       .exec()
       .then(() => undefined);
   },
+  /** The booking's combined e-mail went to `email`: every ticket of the booking was in it. */
   markEmailedForBooking(bookingId: string, email: string, name: string): Promise<void> {
-    return VoucherModel.updateMany({ bookingId }, { $set: { emailedAt: new Date(), lastSentToEmail: email, lastSentToName: name } })
+    const at = new Date();
+    return VoucherModel.updateMany(
+      { bookingId },
+      { $set: { emailedAt: at, lastSentToEmail: email, lastSentToName: name }, $push: { deliveries: { to: email, name, at, via: "booking" } } },
+    )
+      .exec()
+      .then(() => undefined);
+  },
+  /** One ticket reached one address (its own e-mail): logged on the voucher, the latest send kept in emailedAt/lastSentTo*. */
+  recordDelivery(voucherId: string, delivery: Omit<VoucherDelivery, "at"> & { at?: Date }): Promise<void> {
+    const at = delivery.at ?? new Date();
+    return VoucherModel.updateOne(
+      { _id: voucherId },
+      {
+        $set: { emailedAt: at, lastSentToEmail: delivery.to, lastSentToName: delivery.name },
+        $push: { deliveries: { to: delivery.to, name: delivery.name, at, via: delivery.via } },
+      },
+    )
       .exec()
       .then(() => undefined);
   },

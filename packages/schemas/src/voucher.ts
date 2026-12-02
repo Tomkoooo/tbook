@@ -17,6 +17,20 @@ export const voucherEventSnapshotSchema = z.object({
   locationAddress: z.string().default(""),
 });
 
+/**
+ * How a ticket reached someone: the booking's combined e-mail to the
+ * booker, the event's "voucher to every guest" (or any ticket/QR) e-mail,
+ * or an organizer's send from the booking page.
+ */
+export const voucherDeliveryChannels = ["booking", "event_email", "admin"] as const;
+export const voucherDeliverySchema = z.object({
+  to: z.string(),
+  name: z.string().default(""),
+  at: z.date(),
+  via: z.enum(voucherDeliveryChannels),
+});
+export type VoucherDelivery = z.infer<typeof voucherDeliverySchema>;
+
 export const voucherSchema = z.object({
   id: objectIdSchema,
   organizationId: objectIdSchema.nullable().default(null),
@@ -42,6 +56,8 @@ export const voucherSchema = z.object({
   emailedAt: z.date().nullable().default(null),
   lastSentToEmail: z.string().nullable().default(null),
   lastSentToName: z.string().nullable().default(null),
+  /** Every e-mail that carried this ticket, oldest first (who got it, not only the booker). */
+  deliveries: z.array(voucherDeliverySchema).default([]),
   checkedInAt: z.date().nullable().default(null),
   checkedInByUserId: z.string().nullable().default(null),
   /** Ticket of a test booking: not valid for entry, left out of check-in lists. */

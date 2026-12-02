@@ -1,5 +1,5 @@
 import type { IVoucher } from "@tbook/db";
-import { testData } from "@tbook/modules";
+import { eventEmails, testData } from "@tbook/modules";
 import { getBookingDetailForOrg, listBookingsForOrg, resendVoucherEmailAsAdmin } from "@tbook/services";
 import type { BookingStatus } from "@tbook/schemas";
 import { parseArgs, requireFlag, type Flags } from "../lib/args";
@@ -209,6 +209,46 @@ async function bookingPurgeTest(flags: Flags): Promise<void> {
   console.log(`Restore point: ${dir}`);
 }
 
+/**
+ * Read-only: per guest of an event, their own address and whether their
+ * ticket reached it (the voucher's delivery log). Sending happens in the
+ * console (E-mailek → Voucher to every guest), never from here.
+ */
+async function bookingTicketAudit(flags: Flags): Promise<void> {
+  await connectDb(flags.get("uri"));
+  const org = await resolveOrganization(requireFlag(flags, "org"));
+  const eventId = requireFlag(flags, "event");
+  const summary = await eventEmails.ticketPerGuestSummary(org.id, eventId);
+  const { sendable } = await eventEmails.ticketPerGuestRows(null, eventId);
+
+  console.log(`Organization: ${org.name} (${org.slug}) — event ${eventId}`);
+  printKeyValues({
+    guests: summary.guests,
+    ownAddressAndTicket: summary.reachable,
+    alreadyHaveTheirTicket: summary.alreadyHaveIt,
+    toSendNow: summary.toSend,
+    noOwnAddress: summary.noAddress.length,
+    noTicket: summary.noTicket.length,
+    voucherEmails: summary.emails.map((email) => `${email.name} (${email.status})`).join(", ") || "none yet",
+  });
+  const rows = [
+    ...sendable.map((guest) => ({
+      booking: String(guest.row.booking._id),
+      guest: `${guest.row.index + 1}. ${guest.row.displayName}`,
+      reg: guest.row.registrationNumber ?? "",
+      email: guest.to,
+      gotOwnTicket: guest.hasIt ? "yes" : "NO",
+      bookedBy: guest.row.booking.customer?.name ?? "",
+    })),
+    ...summary.noAddress.map((guest) => ({ booking: guest.bookingId, guest: `${guest.attendeeIndex + 1}. ${guest.name}`, reg: guest.registrationNumber ?? "", email: "—", gotOwnTicket: "no address", bookedBy: guest.bookedBy })),
+    ...summary.noTicket.map((guest) => ({ booking: guest.bookingId, guest: `${guest.attendeeIndex + 1}. ${guest.name}`, reg: guest.registrationNumber ?? "", email: guest.to || "—", gotOwnTicket: "no ticket", bookedBy: guest.bookedBy })),
+  ];
+  const onlyMissing = flags.has("missing");
+  const shown = onlyMissing ? rows.filter((row) => row.gotOwnTicket !== "yes") : rows;
+  console.log(`\n${shown.length} guest(s)${onlyMissing ? " without their own ticket" : ""}:`);
+  console.log(table(shown, ["booking", "guest", "reg", "email", "gotOwnTicket", "bookedBy"]));
+}
+
 export async function runBookingCommand(action: string | undefined, argv: string[]): Promise<void> {
   const flags = parseArgs(argv);
   switch (action) {
@@ -218,9 +258,11 @@ export async function runBookingCommand(action: string | undefined, argv: string
       return bookingShow(flags);
     case "resend-voucher":
       return bookingResendVoucher(flags);
+    case "ticket-audit":
+      return bookingTicketAudit(flags);
     case "purge-test":
       return bookingPurgeTest(flags);
     default:
-      throw new CliError(`Unknown "booking" action "${action ?? ""}". Try: list, show, resend-voucher, purge-test.`);
+      throw new CliError(`Unknown "booking" action "${action ?? ""}". Try: list, show, resend-voucher, ticket-audit, purge-test.`);
   }
 }

@@ -67,3 +67,4 @@ export * from "./render";
 export * from "./system";
 export * from "./batching";
 export * from "./scheduler";
+export * from "./ticket-per-guest";
