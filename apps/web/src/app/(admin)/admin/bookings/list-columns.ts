@@ -28,7 +28,7 @@ export interface BookingRow extends Record<string, unknown> {
   invoiceSource: string;
   /** With a search: the guests of this booking it found, e.g. "Megyeri Zoltán — 2nd guest · WT50-HNEG · checked in". */
   /** With a guest filter (tag, check-in) too: `byFilter` marks the guests it picked, e.g. the one tagged guest of a family booking. */
-  matches: Array<{ name: string; position: number; registrationNumber: string | null; ticketStatus: string | null; tags: string[]; byFilter: boolean }>;
+  matches: Array<{ name: string; position: number; registrationNumber: string | null; ticketStatus: string | null; tags: string[]; byFilter: boolean; memberName: string | null }>;
 }
 
 export interface AttendeeTableRow extends Record<string, unknown> {

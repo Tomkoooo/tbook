@@ -17,6 +17,11 @@ import type { AttendeeFieldDef, AttendeeFieldValue } from "@tbook/schemas";
  */
 
 /** Resolve display name from attendee fields or the booking's customer name. */
+/** A team-roster member's name (or a guest's, from their own answers): the field most likely to hold it, else null. */
+export function personNameFromFields(schema: AttendeeFieldDef[], fields: Record<string, AttendeeFieldValue>): string | null {
+  return findNameField(schema, fields);
+}
+
 /** Picks the field most likely to hold a person's name out of a field schema. */
 function findNameField(schema: AttendeeFieldDef[], fields: Record<string, AttendeeFieldValue>): string | null {
   const labelled = schema.find((f) => f.type === "text" && (/név|name/i.test(f.label) || /név|name/i.test(f.key)));

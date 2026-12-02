@@ -192,6 +192,7 @@ export async function BookingsView({
         ticketStatus: match.ticketStatus,
         tags: match.tags,
         byFilter: match.matchedBy.some((reason) => reason !== "search"),
+        memberName: match.memberName ?? null,
       })),
     };
     for (const field of options.guestFields) {

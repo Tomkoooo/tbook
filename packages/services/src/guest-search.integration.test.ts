@@ -119,6 +119,34 @@ describe("finding guests inside other people's bookings", () => {
       }
     });
 
+    it("finds a team-roster member and names the team they are in", async () => {
+      const memberSchema = [field("jatekos", "Játékos neve"), field("szovetsegi", "Szövetségi szám")];
+      await EventModel.updateOne({ _id: eventId }, { teamMemberFieldSchema: memberSchema });
+      await BookingModel.create({
+        organizationId: new Types.ObjectId(orgId),
+        groupId: new Types.ObjectId(groupId),
+        eventId: new Types.ObjectId(eventId),
+        eventName: "Évzáró 2026",
+        customer: { name: "Nagy Péter", email: "nagy.peter@example.com", phone: "+3611234567" },
+        attendeeFieldSchema: schema,
+        teamMemberFieldSchema: memberSchema,
+        attendees: [{ id: "att-team", registrationNumber: "TM11-TM22", fields: { vezeteknev: "Csapat", keresztnev: "Egy" }, members: [{ fields: { jatekos: "Kovács Éva", szovetsegi: "HU-778" } }, { fields: { jatekos: "Tóth Ádám", szovetsegi: "HU-779" } }] }],
+        guests: 1,
+        quote: { guests: 1, ticketSubtotalHuf: 0, totalHuf: 0 },
+        totalHuf: 0,
+        status: "paid",
+        registrationNumber: null,
+      });
+      for (const search of ["kovacs eva", "Tóth", "HU-779"]) {
+        const result = await listBookingsForOrg(orgId, { search });
+        expect(result.total, search).toBe(1);
+        const [match] = result.searchMatches[String(result.bookings[0]!._id)] ?? [];
+        expect(match?.memberName, search).toBe(search === "kovacs eva" ? "Kovács Éva" : "Tóth Ádám");
+      }
+      // Another organization never sees this team.
+      expect((await listBookingsForOrg(otherOrgId, { search: "Kovács Éva" })).total).toBe(0);
+    });
+
     it("still finds a booking by the booker and by the booking's own registration number", async () => {
       const byBooker = await listBookingsForOrg(orgId, { search: "borics laszlo" });
       expect(byBooker.total).toBe(1);

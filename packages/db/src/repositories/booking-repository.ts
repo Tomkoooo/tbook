@@ -32,6 +32,8 @@ export interface BookingListFilter {
   search?: string;
   /** Attendee answer keys the search looks in (e.g. "email", "torzsszam"); the caller collects them from the events' field schemas. */
   searchFieldKeys?: string[];
+  /** Team-roster answer keys (`attendees[].members[].fields`) the search also looks in, so a team member is found too. */
+  searchMemberFieldKeys?: string[];
   createdFrom?: Date;
   createdTo?: Date;
   /** Only these bookings (resolved by the caller, e.g. from guest tags / check-in state). */
@@ -79,10 +81,16 @@ export function buildBookingQuery(scope: BookingScope, filter: BookingListFilter
   const search = filter.search?.trim();
   if (search) {
     const booker = buildWordSearchFilter(search, ["customer.name", "customer.email", "customer.phone", "eventName"], ["registrationNumber"]);
-    const attendee = buildWordSearchFilter(search, [...new Set(filter.searchFieldKeys ?? [])].filter((key) => /^[\w-]+$/.test(key)).map((key) => `fields.${key}`), ["registrationNumber"]);
+    const fieldPaths = (keys: string[] | undefined) => [...new Set(keys ?? [])].filter((key) => /^[\w-]+$/.test(key)).map((key) => `fields.${key}`);
+    const attendee = buildWordSearchFilter(search, fieldPaths(filter.searchFieldKeys), ["registrationNumber"]);
+    const member = buildWordSearchFilter(search, fieldPaths(filter.searchMemberFieldKeys));
+    const alternatives: QueryFilter<IBooking>[] = [];
+    if (booker) alternatives.push(booker);
+    if (attendee) alternatives.push({ attendees: { $elemMatch: attendee } });
+    if (member) alternatives.push({ attendees: { $elemMatch: { members: { $elemMatch: member } } } });
     // $and so the search's own $or can't overwrite the scope's $or above —
     // that would silently widen the query across every organization.
-    if (booker && attendee) query.$and = [{ $or: [booker, { attendees: { $elemMatch: attendee } }] }];
+    if (alternatives.length > 0) query.$and = [{ $or: alternatives }];
   }
 
   return query;

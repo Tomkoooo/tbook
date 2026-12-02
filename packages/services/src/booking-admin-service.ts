@@ -14,7 +14,7 @@ import {
 import { ActionError } from "@tbook/actions";
 import { textMatchesSearch, type BookingStatus, type InvoiceStatus } from "@tbook/schemas";
 import { cancelBooking, confirmBooking } from "./booking-service";
-import { resolveAttendeeDisplayName, voidVouchersForBooking } from "./voucher-service";
+import { personNameFromFields, resolveAttendeeDisplayName, voidVouchersForBooking } from "./voucher-service";
 import { sendBookingEmail } from "./booking-email";
 import { bookingWebhookData, dispatchWebhookEvent } from "./webhook-service";
 
@@ -49,8 +49,12 @@ async function withSearchFields<T extends BookingListFilter>(organizationId: str
     ? [await eventRepository.findById(filter.eventId)].filter((event) => event !== null)
     : (await Promise.all((await eventGroupRepository.findByOrganizationId(organizationId)).map((group) => eventRepository.findByGroupId(String(group._id))))).flat();
   const keys = new Set<string>();
-  for (const event of events) for (const field of event.attendeeFieldSchema ?? []) if (field.type !== "checkbox") keys.add(field.key);
-  return { ...filter, searchFieldKeys: [...keys] };
+  const memberKeys = new Set<string>();
+  for (const event of events) {
+    for (const field of event.attendeeFieldSchema ?? []) if (field.type !== "checkbox") keys.add(field.key);
+    for (const field of event.teamMemberFieldSchema ?? []) if (field.type !== "checkbox") memberKeys.add(field.key);
+  }
+  return { ...filter, searchFieldKeys: [...keys], searchMemberFieldKeys: [...memberKeys] };
 }
 
 /** One guest of a booking that a search or a guest filter (tag, check-in) found — so a person inside a colleague's booking is visible as such. */
@@ -65,6 +69,8 @@ export interface BookingSearchMatch {
   tags: string[];
   /** Why this guest is listed: the search text matched them, they carry the filtered tag, their check-in state matches. */
   matchedBy: Array<"search" | "tag" | "checkIn">;
+  /** When the search hit a member of this guest's team roster (not the guest's own answers): that member's name. */
+  memberName?: string;
 }
 
 /** The guest-level filters of the bookings list: they pick *guests*, and a booking is listed when one of its guests qualifies. */
@@ -108,7 +114,18 @@ export async function findBookingSearchMatches(bookings: IBooking[], search: str
       const fields = (attendee.fields ?? {}) as Record<string, unknown>;
       const tags = voucher?.tags ?? attendee.tags ?? [];
       const matchedBy: BookingSearchMatch["matchedBy"] = [];
+      let memberName: string | undefined;
       if (searchText && textMatchesSearch([attendee.registrationNumber, voucher?.registrationNumber, voucher?.displayName, ...searchFieldKeys.map((key) => fields[key] as string | number | undefined)], searchText)) matchedBy.push("search");
+      else if (searchText) {
+        // A team roster: the search may name one of its members.
+        const memberSchema = booking.teamMemberFieldSchema ?? [];
+        const memberKeys = memberSchema.filter((field) => field.type !== "checkbox").map((field) => field.key);
+        const member = (attendee.members ?? []).find((candidate) => textMatchesSearch(memberKeys.map((key) => (candidate.fields ?? {})[key] as string | number | undefined), searchText));
+        if (member) {
+          matchedBy.push("search");
+          memberName = personNameFromFields(memberSchema, (member.fields ?? {}) as Record<string, string | number>) ?? undefined;
+        }
+      }
       const live = Boolean(voucher && voucher.status !== "void");
       const tagOk = !guest.tag || (live && tags.includes(guest.tag));
       const checkInOk = !guest.checkIn || (live && voucher!.status === (guest.checkIn === "in" ? "checked_in" : "active"));
@@ -126,6 +143,7 @@ export async function findBookingSearchMatches(bookings: IBooking[], search: str
         ticketStatus: voucher?.status ?? null,
         tags,
         matchedBy,
+        ...(memberName ? { memberName } : {}),
       });
     });
     let matches = candidates;

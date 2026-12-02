@@ -62,6 +62,12 @@ export function BookingsTable({
                   {row.matches.map((match) => (
                     <div key={match.position} className="mt-1 flex flex-wrap items-center gap-1 text-xs">
                       <span className="text-muted-foreground">{match.byFilter ? "Guest:" : "Match:"}</span>
+                      {match.memberName ? (
+                        <>
+                          <span className="font-medium">{match.memberName}</span>
+                          <span className="text-muted-foreground">in the team of</span>
+                        </>
+                      ) : null}
                       <span className="font-medium">{match.name}</span>
                       {match.byFilter
                         ? match.tags.map((tag) => (
