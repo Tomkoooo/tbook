@@ -4,6 +4,7 @@ import { useId, useState, type ReactNode } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
+import { SearchSelect } from "@/components/search-select";
 
 /** Label + control + hint, the unit every catalog form is built from. */
 export function FormField({
@@ -110,18 +111,13 @@ export function SecretNotice({ label, value }: { label: string; value: string })
   );
 }
 
-/** Native select styled like the shadcn Input — submits through FormData with no client state. */
-export function NativeSelect({
-  className,
-  ...props
-}: React.SelectHTMLAttributes<HTMLSelectElement>) {
-  return (
-    <select
-      className={`border-input bg-background focus-visible:border-ring focus-visible:ring-ring/50 h-9 w-full min-w-0 cursor-pointer rounded-md border px-3 text-base shadow-xs outline-none transition-[color,box-shadow] disabled:cursor-not-allowed disabled:opacity-50 md:text-sm focus-visible:ring-[3px] ${className ?? ""}`}
-      {...props}
-    />
-  );
-}
+/**
+ * Old name of `SearchSelect` (`components/search-select.tsx`), kept so the
+ * existing call sites switched to the searchable select without a rename.
+ * Same `<option>` children, `name` (submits through FormData), `value` /
+ * `defaultValue` and `onChange(e.target.value)`. New code imports `SearchSelect`.
+ */
+export const NativeSelect = SearchSelect;
 
 export const STATUS_OPTIONS = [
   { value: "draft", label: "Draft (hidden)" },

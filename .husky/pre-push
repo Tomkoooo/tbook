@@ -6,9 +6,10 @@ if [ "$(uname -m)" = "x86_64" ] && [ -x /usr/bin/arch ] && /usr/bin/arch -arm64 
   exec /usr/bin/arch -arm64 "$0" "$@"
 fi
 
-echo "tbook pre-push: lint, typecheck, test, build"
+echo "tbook pre-push: lint, guards, typecheck, test, build"
 
 npm run lint && \
+npm run verify:native-select && \
 npm run typecheck && \
 npm run test:unit && \
 npm run build

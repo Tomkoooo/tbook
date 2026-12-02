@@ -20,6 +20,9 @@ jobs:
 
       - run: npm run lint
 
+      - name: Guard scripts
+        run: npm run verify:native-select
+
       - run: npm run typecheck
 
       - name: Unit + component tests
