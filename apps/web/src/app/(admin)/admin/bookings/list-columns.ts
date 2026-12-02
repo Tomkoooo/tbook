@@ -26,6 +26,9 @@ export interface BookingRow extends Record<string, unknown> {
   paidVia: string;
   invoiceStatus: string;
   invoiceSource: string;
+  /** With a search: the guests of this booking it found, e.g. "Megyeri Zoltán — 2nd guest · WT50-HNEG · checked in". */
+  /** With a guest filter (tag, check-in) too: `byFilter` marks the guests it picked, e.g. the one tagged guest of a family booking. */
+  matches: Array<{ name: string; position: number; registrationNumber: string | null; ticketStatus: string | null; tags: string[]; byFilter: boolean }>;
 }
 
 export interface AttendeeTableRow extends Record<string, unknown> {
@@ -39,6 +42,10 @@ export interface AttendeeTableRow extends Record<string, unknown> {
   checkedInAt: string | null;
   tags: string[];
   buyer: string;
+  /** The booking this guest is in, so a guest inside a colleague's booking reads as such. */
+  bookingRegistrationNumber: string;
+  position: number;
+  guestsInBooking: number;
 }
 
 export interface ListOptions {
@@ -121,7 +128,7 @@ export function attendeeColumns(options: ListOptions): ColumnDef<AttendeeTableRo
     ...answerColumns,
     { key: "status", label: "Door", type: "enum", sortable: true, filterable: true, enumValues: ATTENDEE_STATUS, badgeTones: { active: "neutral", checked_in: "success" } },
     { key: "tags", label: "Tags", type: "string", filterVariant: "select", filterable: true, enumValues: options.tags.map((tag) => ({ value: tag, label: tag })) },
-    { key: "buyer", label: "Booked by", className: "text-muted-foreground", defaultVisible: false },
+    { key: "buyer", label: "Booking", columnPickerLabel: "Booking (booked by, guest N of M)", className: "text-muted-foreground", defaultVisible: true },
     { key: "open", label: "", columnPickerLabel: "Open booking", align: "right", hideable: false, exportable: false },
   ];
 }

@@ -42,6 +42,9 @@ export const adminBookingListQuerySchema = z.object({
   search: z.string().trim().min(1).max(200).optional(),
   createdFrom: queryDate.optional(),
   createdTo: queryDate.optional(),
+  /** Guest-level filters (added): only bookings with a guest carrying this tag / in this check-in state. */
+  tag: z.string().trim().min(1).max(40).optional(),
+  checkIn: z.enum(["in", "not_in"]).optional(),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(200).default(25),
   sortBy: z.enum(adminBookingSortKeys).default("createdAt"),

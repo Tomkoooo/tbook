@@ -7,8 +7,22 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DataTable, type ColumnDef, type DataTableQuery, type RowIssue, type TablePrefs } from "@/components/data-table";
 import { formatDateTime, formatMoney } from "@/lib/format";
-import { BOOKING_STATUS_TONES, INVOICE_STATUS_TONES, toneFor } from "@/lib/status-tones";
+import { BOOKING_STATUS_TONES, INVOICE_STATUS_TONES, VOUCHER_STATUS_TONES, toneFor } from "@/lib/status-tones";
 import type { BookingRow } from "./list-columns";
+
+/** 1 → "1st", 2 → "2nd", 11 → "11th". */
+function ordinal(position: number): string {
+  const tens = position % 100;
+  if (tens >= 11 && tens <= 13) return `${position}th`;
+  return `${position}${({ 1: "st", 2: "nd", 3: "rd" } as Record<number, string>)[position % 10] ?? "th"}`;
+}
+
+function ticketLabel(status: string | null): string {
+  if (status === "checked_in") return "checked in";
+  if (status === "active") return "not checked in";
+  if (status === "void") return "ticket void";
+  return "no ticket yet";
+}
 
 /** The bookings list: the shared engine plus this list's cell renderers (render functions can't cross from the server page). */
 export function BookingsTable({
@@ -45,6 +59,24 @@ export function BookingsTable({
                     {row.customerName}
                   </Link>
                   <div className="text-muted-foreground truncate text-xs">{row.customerEmail === WALK_IN_CUSTOMER_EMAIL ? "walk-in · printed receipt" : row.customerEmail}</div>
+                  {row.matches.map((match) => (
+                    <div key={match.position} className="mt-1 flex flex-wrap items-center gap-1 text-xs">
+                      <span className="text-muted-foreground">{match.byFilter ? "Guest:" : "Match:"}</span>
+                      <span className="font-medium">{match.name}</span>
+                      {match.byFilter
+                        ? match.tags.map((tag) => (
+                            <Badge key={tag} variant="note">
+                              {tag}
+                            </Badge>
+                          ))
+                        : null}
+                      <span className="text-muted-foreground">
+                        – {ordinal(match.position)} guest{match.position > 1 ? `, booked by ${row.customerName}` : ""}
+                        {match.registrationNumber ? ` · ${match.registrationNumber}` : ""}
+                      </span>
+                      <Badge variant={match.ticketStatus ? toneFor(VOUCHER_STATUS_TONES, match.ticketStatus) : "neutral"}>{ticketLabel(match.ticketStatus)}</Badge>
+                    </div>
+                  ))}
                 </div>
               ),
               exportValue: (row) => `${row.customerName} <${row.customerEmail}>`,
