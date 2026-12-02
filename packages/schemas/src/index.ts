@@ -18,3 +18,4 @@ export * from "./product";
 export * from "./login-request";
 export * from "./modules";
 export * from "./data-list";
+export * from "./search-text";

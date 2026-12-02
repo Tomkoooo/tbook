@@ -1,16 +1,18 @@
 import { Types, type QueryFilter } from "mongoose";
+import { buildWordSearchFilter } from "@tbook/schemas";
 import { VoucherModel, type IVoucher } from "../models/voucher";
 
 export interface VoucherListFilter {
   status?: IVoucher["status"][];
-  /** Matched against the attendee display name, case-insensitively. */
+  /**
+   * Word by word, accents and case ignored: every word matches the guest's
+   * name, registration number (with or without its dash) or one of their
+   * answers under `searchFieldKeys` (e-mail, employee ID…).
+   */
   search?: string;
+  /** Attendee answer keys the search looks in; the caller takes them from the event's field schema. */
+  searchFieldKeys?: string[];
   tag?: string;
-}
-
-/** Escapes a user-supplied search term so it can't act as a regex. */
-function escapeRegex(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 function buildVoucherQuery(eventId: string, filter: VoucherListFilter = {}): QueryFilter<IVoucher> {
@@ -20,10 +22,9 @@ function buildVoucherQuery(eventId: string, filter: VoucherListFilter = {}): Que
   const search = filter.search?.trim();
   if (filter.tag) query.tags = filter.tag;
   if (search) {
-    // Name, or registration number typed with or without its dash.
-    const compact = search.replace(/[\s-]+/g, "").toUpperCase();
-    const asRegistration = /^[0-9A-Z]{8}$/.test(compact) ? `${compact.slice(0, 4)}-${compact.slice(4)}` : null;
-    query.$or = [{ displayName: new RegExp(escapeRegex(search), "i") }, ...(asRegistration ? [{ registrationNumber: asRegistration }] : [])];
+    const fieldPaths = [...new Set(filter.searchFieldKeys ?? [])].filter((key) => /^[\w-]+$/.test(key)).map((key) => `attendeeFields.${key}`);
+    const words = buildWordSearchFilter(search, ["displayName", ...fieldPaths], ["registrationNumber"]);
+    if (words) query.$and = [words];
   }
   return query;
 }

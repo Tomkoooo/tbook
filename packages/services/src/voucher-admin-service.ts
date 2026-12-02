@@ -1,4 +1,5 @@
 import {
+  BookingModel,
   eventGroupRepository,
   eventRepository,
   voucherRepository,
@@ -52,6 +53,13 @@ export interface CheckInRosterResult {
   checkedIn: number;
   /** Still admittable: issued and not yet scanned (void ones are excluded). */
   outstanding: number;
+  /** Who made each listed voucher's booking (booking id → booker name), so a guest inside a colleague's booking reads "2nd guest, booked by …". */
+  bookers: Record<string, string>;
+}
+
+/** The event's answer keys a door search looks in (free-text answers: e-mail, employee ID…; not checkboxes). */
+export function searchableFieldKeys(fields: Array<{ key: string; type?: string }> | null | undefined): string[] {
+  return (fields ?? []).filter((field) => field.type !== "checkbox").map((field) => field.key);
 }
 
 const MAX_PAGE_SIZE = 200;
@@ -68,11 +76,15 @@ export async function listCheckInRosterForOrg(
   const pageSize = Math.min(Math.max(opts.pageSize ?? 50, 1), MAX_PAGE_SIZE);
   const page = Math.max(opts.page ?? 1, 1);
 
+  const scoped: VoucherListFilter = filter.search ? { ...filter, searchFieldKeys: filter.searchFieldKeys ?? searchableFieldKeys(event.attendeeFieldSchema) } : filter;
   const [vouchers, total, statusTotals] = await Promise.all([
-    voucherRepository.listByEvent(eventId, filter, { limit: pageSize, skip: (page - 1) * pageSize }),
-    voucherRepository.countByEvent(eventId, filter),
+    voucherRepository.listByEvent(eventId, scoped, { limit: pageSize, skip: (page - 1) * pageSize }),
+    voucherRepository.countByEvent(eventId, scoped),
     voucherRepository.aggregateStatusTotalsByEvent(eventId),
   ]);
+  const bookings = vouchers.length
+    ? await BookingModel.find({ _id: { $in: [...new Set(vouchers.map((voucher) => String(voucher.bookingId)))] } }, { customer: 1 }).lean().exec()
+    : [];
 
   const byStatus = (status: IVoucher["status"]) => statusTotals.find((row) => row.status === status)?.count ?? 0;
 
@@ -86,6 +98,7 @@ export async function listCheckInRosterForOrg(
     statusTotals,
     checkedIn: byStatus("checked_in"),
     outstanding: byStatus("active"),
+    bookers: Object.fromEntries(bookings.map((booking) => [String(booking._id), booking.customer?.name ?? ""])),
   };
 }
 

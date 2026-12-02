@@ -101,7 +101,7 @@ export default async function CheckInEventPage({
 
       <FilterBar action={eventPath(eventId, "check-in")} clearHref={eventPath(eventId, "check-in")} activeCount={activeFilters}>
         <FormField label="Search" htmlFor="search" className="sm:col-span-2">
-          <Input id="search" name="search" defaultValue={search ?? ""} placeholder="Name or registration number, e.g. Kovács or 7K3M-9QX2" />
+          <Input id="search" name="search" defaultValue={search ?? ""} placeholder="Name, e-mail, ID or registration number, e.g. kovacs bela or 7K3M-9QX2" />
         </FormField>
         <FormField label="Status" htmlFor="status">
           <NativeSelect id="status" name="status" defaultValue={statusRaw ?? ""}>
@@ -150,6 +150,11 @@ export default async function CheckInEventPage({
                 <>
                   <span className="font-medium">{voucher.displayName}</span>
                   {voucher.registrationNumber ? <div className="text-muted-foreground font-mono text-xs">{voucher.registrationNumber}</div> : null}
+                  {voucher.attendeeIndex > 0 && roster.bookers[String(voucher.bookingId)] ? (
+                    <div className="text-muted-foreground text-xs">
+                      Guest {voucher.attendeeIndex + 1}, booked by {roster.bookers[String(voucher.bookingId)]}
+                    </div>
+                  ) : null}
                   {(voucher.tags?.length ?? 0) > 0 ? (
                     <div className="mt-1 flex flex-wrap gap-1">
                       {voucher.tags.map((value) => (

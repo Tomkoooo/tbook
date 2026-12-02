@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { CalendarDays, FolderKanban, Search } from "lucide-react";
+import { CalendarDays, FolderKanban, Search, UserSearch } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { EVENT_TOOLS } from "@/lib/event-tools";
@@ -36,6 +36,8 @@ export function CommandPalette({
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
+  // A name, e-mail, employee ID or registration number: search every booking and every guest inside one.
+  const canSearchBookings = pages.some((page) => page.href === "/admin/bookings");
 
   // Per-event tools are only listed once the member types: hundreds of rows otherwise.
   const eventToolMatches = useMemo(() => {
@@ -90,11 +92,18 @@ export function CommandPalette({
           if (!next) setQuery("");
         }}
         title="Search"
-        description="Jump to a page, event, event group or an event's tool."
+        description="Jump to a page, event, event group or an event's tool, or find a guest."
       >
         <CommandInput placeholder="Search pages, events, groups and tools…" value={query} onValueChange={setQuery} />
         <CommandList>
           <CommandEmpty>Nothing found.</CommandEmpty>
+          {canSearchBookings && query.trim().length >= 2 ? (
+            <CommandGroup heading="People" forceMount>
+              <CommandItem value={`find guest ${query}`} forceMount onSelect={() => go(`/admin/bookings?search=${encodeURIComponent(query.trim())}`)}>
+                <UserSearch /> <span className="truncate">Find “{query.trim()}” in bookings and their guests</span>
+              </CommandItem>
+            </CommandGroup>
+          ) : null}
           {workspace ? (
             <CommandGroup heading={workspace.name}>
               {workspace.links.map((link) => {

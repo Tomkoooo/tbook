@@ -18,7 +18,8 @@ export async function GET(request: Request) {
     const result = await listBookingsForOrg(organizationId, query);
 
     return {
-      data: result.bookings.map(toBookingListItem),
+      // `matchedAttendees` (added): with a search, the guests of this booking the search found.
+      data: result.bookings.map((booking) => ({ ...toBookingListItem(booking), matchedAttendees: result.searchMatches[String(booking._id)] ?? [] })),
       meta: {
         page: result.page,
         pageSize: result.pageSize,

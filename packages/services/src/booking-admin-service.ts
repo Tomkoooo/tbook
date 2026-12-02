@@ -12,9 +12,9 @@ import {
   type IVoucher,
 } from "@tbook/db";
 import { ActionError } from "@tbook/actions";
-import type { BookingStatus, InvoiceStatus } from "@tbook/schemas";
+import { textMatchesSearch, type BookingStatus, type InvoiceStatus } from "@tbook/schemas";
 import { cancelBooking, confirmBooking } from "./booking-service";
-import { voidVouchersForBooking } from "./voucher-service";
+import { resolveAttendeeDisplayName, voidVouchersForBooking } from "./voucher-service";
 import { sendBookingEmail } from "./booking-email";
 import { bookingWebhookData, dispatchWebhookEvent } from "./webhook-service";
 
@@ -36,6 +36,60 @@ import { bookingWebhookData, dispatchWebhookEvent } from "./webhook-service";
 export async function resolveBookingScope(organizationId: string): Promise<BookingScope> {
   const groups = await eventGroupRepository.findByOrganizationId(organizationId);
   return { organizationId, groupIds: groups.map((group) => String(group._id)) };
+}
+
+/**
+ * Adds the attendee answer keys a search looks in (every free-text question
+ * asked on the org's events — or on the one event filtered to), so a guest
+ * inside someone else's booking is found by e-mail or employee ID too.
+ */
+async function withSearchFields<T extends BookingListFilter>(organizationId: string, filter: T): Promise<T> {
+  if (!filter.search?.trim() || filter.searchFieldKeys) return filter;
+  const events = filter.eventId
+    ? [await eventRepository.findById(filter.eventId)].filter((event) => event !== null)
+    : (await Promise.all((await eventGroupRepository.findByOrganizationId(organizationId)).map((group) => eventRepository.findByGroupId(String(group._id))))).flat();
+  const keys = new Set<string>();
+  for (const event of events) for (const field of event.attendeeFieldSchema ?? []) if (field.type !== "checkbox") keys.add(field.key);
+  return { ...filter, searchFieldKeys: [...keys] };
+}
+
+/** One guest of a booking that a search found — so a person inside a colleague's booking is visible as such. */
+export interface BookingSearchMatch {
+  /** 0-based position in the booking (0 = the first guest, usually the booker). */
+  attendeeIndex: number;
+  name: string;
+  registrationNumber: string | null;
+  /** Their ticket: "active" (expected), "checked_in", "void", or null before a ticket is issued. */
+  ticketStatus: IVoucher["status"] | null;
+}
+
+/** Which guests of each booking match the search (booking id → matches). Bookings found only by the booker's details have none. */
+export async function findBookingSearchMatches(bookings: IBooking[], search: string | undefined, searchFieldKeys: string[]): Promise<Record<string, BookingSearchMatch[]>> {
+  const out: Record<string, BookingSearchMatch[]> = {};
+  if (!search?.trim() || bookings.length === 0) return out;
+  const vouchers = await VoucherModel.find({ bookingId: { $in: bookings.map((booking) => booking._id) }, attendeeIndex: { $gte: 0 } }, { bookingId: 1, attendeeIndex: 1, displayName: 1, status: 1, registrationNumber: 1 }).lean().exec();
+  const voucherOf = new Map(vouchers.map((voucher) => [`${String(voucher.bookingId)}:${voucher.attendeeIndex}`, voucher]));
+  for (const booking of bookings) {
+    const id = String(booking._id);
+    const attendees = booking.attendees ?? [];
+    const matches: BookingSearchMatch[] = [];
+    attendees.forEach((attendee, index) => {
+      const voucher = voucherOf.get(`${id}:${index}`);
+      const fields = (attendee.fields ?? {}) as Record<string, unknown>;
+      const texts = [attendee.registrationNumber, voucher?.registrationNumber, voucher?.displayName, ...searchFieldKeys.map((key) => fields[key] as string | number | undefined)];
+      if (!textMatchesSearch(texts, search)) return;
+      matches.push({
+        attendeeIndex: index,
+        name:
+          voucher?.displayName ??
+          resolveAttendeeDisplayName(index, attendees as never, booking.attendeeFieldSchema ?? [], booking.customer?.name ?? "", booking.guests, booking.teamMemberFieldSchema ?? []),
+        registrationNumber: attendee.registrationNumber ?? voucher?.registrationNumber ?? null,
+        ticketStatus: voucher?.status ?? null,
+      });
+    });
+    if (matches.length > 0) out[id] = matches;
+  }
+  return out;
 }
 
 export interface AdminBookingListQuery extends BookingListFilter {
@@ -76,13 +130,16 @@ export interface AdminBookingListResult {
   revenueByCurrency: Array<{ currency: string; totalHuf: number }>;
   /** Guests across paid + confirmed bookings — currency-independent, so safe to sum. */
   paidGuests: number;
+  /** With a search: which guests of the listed bookings matched (booking id → matches), e.g. the 2nd guest of a colleague's booking. */
+  searchMatches: Record<string, BookingSearchMatch[]>;
 }
 
 const MAX_PAGE_SIZE = 200;
 
 export async function listBookingsForOrg(organizationId: string, query: AdminBookingListQuery = {}): Promise<AdminBookingListResult> {
   const scope = await resolveBookingScope(organizationId);
-  const { page: rawPage, pageSize: rawPageSize, sortBy, sortDir, tag, checkIn, ...baseFilter } = query;
+  const { page: rawPage, pageSize: rawPageSize, sortBy, sortDir, tag, checkIn, ...rawFilter } = query;
+  const baseFilter = await withSearchFields(organizationId, rawFilter);
   let filter: BookingListFilter = baseFilter;
   if (tag || checkIn) {
     const voucherQuery: Record<string, unknown> = { status: checkIn === "in" ? "checked_in" : checkIn === "not_in" ? "active" : { $ne: "void" } };
@@ -122,6 +179,7 @@ export async function listBookingsForOrg(organizationId: string, query: AdminBoo
       .map(([currency, totalHuf]) => ({ currency, totalHuf }))
       .sort((a, b) => a.currency.localeCompare(b.currency)),
     paidGuests: collected.reduce((sum, row) => sum + row.guests, 0),
+    searchMatches: await findBookingSearchMatches(bookings, baseFilter.search, baseFilter.searchFieldKeys ?? []),
   };
 }
 
@@ -344,7 +402,7 @@ export async function* streamBookingExportCsv(organizationId: string, filter: Bo
   const scope = await resolveBookingScope(organizationId);
   yield `\uFEFF${EXPORT_COLUMNS.join(",")}\n`;
 
-  const cursor = bookingRepository.cursorInScope(scope, filter);
+  const cursor = bookingRepository.cursorInScope(scope, await withSearchFields(organizationId, filter));
   try {
     for await (const booking of cursor) {
       yield `${exportRow(booking as IBooking)}\n`;

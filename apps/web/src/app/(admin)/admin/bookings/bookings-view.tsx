@@ -171,6 +171,12 @@ export async function BookingsView({
       paidVia: booking.paymentMethod ?? "stripe",
       invoiceStatus: booking.invoiceStatus ?? "",
       invoiceSource: booking.invoiceSource ?? "",
+      matches: (result.searchMatches[String(booking._id)] ?? []).map((match) => ({
+        name: match.name,
+        position: match.attendeeIndex + 1,
+        registrationNumber: match.registrationNumber,
+        ticketStatus: match.ticketStatus,
+      })),
     };
     for (const field of options.guestFields) {
       out[ANSWER_PREFIX + field.key] = (booking.attendees ?? [])
