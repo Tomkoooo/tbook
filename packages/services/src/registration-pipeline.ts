@@ -3,7 +3,7 @@ import { ActionError } from "@tbook/actions";
 import { fieldClaimRepository } from "@tbook/db";
 import { formatRegistrationNumber, isFieldVisible, normalizeUniqueValue } from "@tbook/domain";
 import type { AttendeeFieldDef, BookingAttendee } from "@tbook/schemas";
-import { extensions, type BookingReleaseReason, type DynamicChoice, type EventContext, type HeldIdentifier } from "./extensions";
+import { extensions, type BookingReleaseReason, type ConditionChoice, type DynamicChoice, type EventContext, type HeldIdentifier } from "./extensions";
 
 /**
  * The registration steps added on top of createPendingBooking's field and
@@ -44,6 +44,29 @@ export async function resolveFieldChoices(schema: AttendeeFieldDef[], ctx: Event
     });
   }
   return { schema: resolved, details };
+}
+
+/**
+ * Filter options per question key, for building conditions on answers
+ * (email conditions): a static select's choices one by one, a
+ * `choicesSource` select's from its provider (`conditionChoices`, else
+ * its live `list`). Questions without choices are left out.
+ */
+export async function resolveConditionChoices(schema: AttendeeFieldDef[], ctx: EventContext): Promise<Record<string, ConditionChoice[]>> {
+  const result: Record<string, ConditionChoice[]> = {};
+  for (const field of schema) {
+    if (field.choicesSource) {
+      const provider = extensions.choiceProvider(field.choicesSource);
+      if (!provider) continue;
+      const choices = provider.conditionChoices
+        ? await provider.conditionChoices(ctx)
+        : (await provider.list(ctx)).map((choice) => ({ label: choice.label, values: [choice.value] }));
+      if (choices.length > 0) result[field.key] = choices;
+    } else if (field.choices?.length) {
+      result[field.key] = field.choices.map((choice) => ({ label: choice.label, values: [choice.value] }));
+    }
+  }
+  return result;
 }
 
 /**

@@ -5,7 +5,7 @@ import { ActionError } from "@tbook/actions";
 import { BookingModel, type IBooking } from "@tbook/db";
 import { isFieldVisible } from "@tbook/domain";
 import type { AttendeeFieldDef, AttendeeFieldValue, BookingAttendee } from "@tbook/schemas";
-import type { DynamicChoice, RegistrationExportExtras } from "@tbook/services";
+import type { ConditionChoice, DynamicChoice, RegistrationExportExtras } from "@tbook/services";
 import { ACTIVE_BOOKING_STATUSES, toEventAttendees, type EventAttendee } from "../shared/attendees";
 import { BusBoardingModel, BusReturnModeModel, BusRouteModel, type BoardingStatus, type BusLeg, type BusStop, type IBusRoute, type ReturnMode } from "./model";
 import { busWaitlistDemand, listBusWaitlist, notifyBusWaitlist, seatsFreed, type BusWaitlistRow } from "./waitlist";
@@ -145,6 +145,33 @@ export function routeChoices(route: IBusRoute): DynamicChoice[] {
       departure: formatDeparture(stop.departureAt),
     },
   }));
+}
+
+/**
+ * The options for filtering on the bus question (email conditions), every
+ * bus included (also inactive or full ones): per bus one option matching
+ * any of its stops (and the plain bus id, stored before it had stops), per
+ * stop of a multi-stop bus, per bus its waitlist ("waitlist:<routeId>"),
+ * and the waitlist without a bus.
+ */
+export function busConditionChoices(routes: Array<Pick<IBusRoute, "_id" | "city" | "code" | "pickupPoint" | "departureAt" | "stops" | "active">>): ConditionChoice[] {
+  const options: ConditionChoice[] = [];
+  for (const route of routes) {
+    const routeId = String(route._id);
+    const stops = routeStops(route);
+    const off = route.active ? "" : " – inactive";
+    const name = `${route.city} (${route.code})`;
+    if (stops.length > 1) {
+      options.push({ label: `${name} – every stop${off}`, values: [routeId, ...stops.map((_, index) => busChoiceValue(routeId, index))] });
+      stops.forEach((stop, index) => options.push({ label: stopLabel(route, stop), values: [busChoiceValue(routeId, index)], indent: true }));
+    } else {
+      const label = stops.length === 1 ? stopLabel(route, stops[0]!) : routeLabel(route);
+      options.push({ label: `${label}${off}`, values: stops.length === 1 ? [routeId, busChoiceValue(routeId, 0)] : [routeId] });
+    }
+  }
+  for (const route of routes) options.push({ label: `Waitlist – ${route.city} (${route.code})`, values: [busWaitlistValue(String(route._id))] });
+  options.push({ label: "Waitlist – no bus chosen", values: [BUS_WAITLIST_VALUE] });
+  return options;
 }
 
 /** The label a guest picks from: "Szeged – Mars tér (B03), 15:30". */

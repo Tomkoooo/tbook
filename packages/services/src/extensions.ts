@@ -53,6 +53,21 @@ export interface ChoiceProvider {
    * With at least one choice (even a disabled one) `required` applies as set.
    */
   optionalWhenEmpty?: boolean;
+  /**
+   * The options an organizer picks from when filtering on this question
+   * (e.g. email conditions). Unlike `list`, it covers every answer that may
+   * be stored, also ones no longer offered (inactive or full buses), and
+   * one option may stand for several stored values (a bus with its stops).
+   */
+  conditionChoices?(ctx: EventContext): Promise<ConditionChoice[]>;
+}
+
+/** A filter option for a question: matches an answer equal to any of `values`. */
+export interface ConditionChoice {
+  label: string;
+  values: string[];
+  /** Shown under the option before it (a stop under its bus). */
+  indent?: boolean;
 }
 
 /**

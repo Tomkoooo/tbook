@@ -41,6 +41,21 @@ const CONDITION_OPS = [
   { value: "is_not_empty", label: "is answered (any value)" },
 ];
 
+/** A question conditions can test; `choices` are the values to pick from (one bus option covers all its stops). */
+export interface ConditionField {
+  key: string;
+  label: string;
+  choices: Array<{ label: string; values: string[]; indent?: boolean }>;
+}
+
+/** The values of an "is one of" / "is none of" condition: comma-separated, compared case-insensitively. */
+function splitValues(raw: string): string[] {
+  return raw
+    .split(",")
+    .map((value) => value.trim())
+    .filter(Boolean);
+}
+
 /** Conditions that need no value. */
 const VALUELESS_OPS = new Set(["is_empty", "is_not_empty"]);
 
@@ -74,7 +89,7 @@ export function EmailForm({
   initial: EmailFormValues;
   /** Set for a system email: fixed trigger, no audience/conditions, its own placeholders. */
   system?: { label: string; when: string; placeholders: Placeholder[]; answers: boolean; moduleValues: boolean } | null;
-  fields: Array<{ key: string; label: string; choices: Array<{ value: string; label: string }> }>;
+  fields: ConditionField[];
   lists: Array<{ id: string; name: string; hasEmail: boolean; columns: Array<{ key: string; label: string }> }>;
   placeholders: { attendee: Placeholder[]; list: Placeholder[]; fields: Placeholder[]; modules: Array<{ label: string; items: Placeholder[] }> };
 }) {
@@ -272,7 +287,7 @@ function ConditionEditor({
   logic,
   onLogicChange,
 }: {
-  fields: Array<{ key: string; label: string; choices: Array<{ value: string; label: string }> }>;
+  fields: ConditionField[];
   rows: ConditionRow[];
   onChange: (rows: ConditionRow[]) => void;
   logic: "and" | "or";
@@ -318,14 +333,19 @@ function ConditionEditor({
             <FormField label="Value" htmlFor={`cond-${index}-value`}>
               {VALUELESS_OPS.has(row.op) ? (
                 <Input id={`cond-${index}-value`} value="" disabled placeholder="—" aria-label="No value needed" />
-              ) : field && field.choices.length > 0 && (row.op === "equals" || row.op === "not_equals") ? (
+              ) : field && field.choices.length > 0 && (row.op === "in" || row.op === "not_in") ? (
+                <p id={`cond-${index}-value`} className="text-muted-foreground py-2 text-sm">
+                  {splitValues(row.value).length === 0 ? "Tick the answers below" : `${field.choices.filter((choice) => isPicked(choice.values, row.value)).length} picked below`}
+                </p>
+              ) : field && singleChoices(field).length > 0 && (row.op === "equals" || row.op === "not_equals") ? (
                 <NativeSelect id={`cond-${index}-value`} value={row.value} onChange={(e) => patch(index, { value: e.target.value })}>
                   <option value="">Choose…</option>
-                  {field.choices.map((choice) => (
+                  {singleChoices(field).map((choice) => (
                     <option key={choice.value} value={choice.value}>
                       {choice.label}
                     </option>
                   ))}
+                  {row.value && !singleChoices(field).some((choice) => choice.value.toLowerCase() === row.value.trim().toLowerCase()) ? <option value={row.value}>{row.value} (not offered)</option> : null}
                 </NativeSelect>
               ) : (
                 <Input id={`cond-${index}-value`} value={row.value} onChange={(e) => patch(index, { value: e.target.value })} />
@@ -334,6 +354,9 @@ function ConditionEditor({
             <Button type="button" variant="ghost" size="icon" aria-label="Remove condition" onClick={() => onChange(rows.filter((_, i) => i !== index))}>
               <Trash2 />
             </Button>
+            {field && field.choices.length > 0 && (row.op === "in" || row.op === "not_in") ? (
+              <ChoiceChecklist field={field} value={row.value} onChange={(value) => patch(index, { value })} />
+            ) : null}
           </div>
         );
       })}
@@ -346,8 +369,45 @@ function ConditionEditor({
   );
 }
 
+/** The choices that stand for one stored value (usable with "is" / "is not"). */
+function singleChoices(field: ConditionField): Array<{ value: string; label: string }> {
+  return field.choices.filter((choice) => choice.values.length === 1).map((choice) => ({ value: choice.values[0]!, label: choice.label }));
+}
+
+/** A choice is picked when every value it stands for is in the condition's list. */
+function isPicked(values: string[], raw: string): boolean {
+  const picked = new Set(splitValues(raw).map((value) => value.toLowerCase()));
+  return values.length > 0 && values.every((value) => picked.has(value.toLowerCase()));
+}
+
+/**
+ * "is one of" / "is none of" as ticks: each tick adds (or removes) all the
+ * values its choice stands for; the condition stores them comma-joined.
+ * Saved values no choice covers are kept and listed.
+ */
+function ChoiceChecklist({ field, value, onChange }: { field: ConditionField; value: string; onChange: (value: string) => void }) {
+  const current = splitValues(value);
+  const known = new Set(field.choices.flatMap((choice) => choice.values.map((v) => v.toLowerCase())));
+  const unknown = current.filter((v) => !known.has(v.toLowerCase()));
+  const toggle = (values: string[], on: boolean) => {
+    const drop = new Set(values.map((v) => v.toLowerCase()));
+    const rest = current.filter((v) => !drop.has(v.toLowerCase()));
+    onChange((on ? [...rest, ...values] : rest).join(", "));
+  };
+  return (
+    <div className="grid max-h-72 gap-2 overflow-y-auto rounded-md border p-3 sm:col-span-4">
+      {field.choices.map((choice, i) => (
+        <div key={`${choice.values.join(",")}-${i}`} className={choice.indent ? "pl-6" : undefined}>
+          <CheckboxField label={choice.label} checked={isPicked(choice.values, value)} onCheckedChange={(on) => toggle(choice.values, on)} />
+        </div>
+      ))}
+      {unknown.length > 0 ? <p className="text-muted-foreground text-xs">Also kept (no longer offered): {unknown.join(", ")}</p> : null}
+    </div>
+  );
+}
+
 /** Test send for every email; for manual ones also Send now / Stop with live progress. */
-export function SendPanel({ emailId, manual, system = false }: { emailId: string; manual: boolean; system?: boolean }) {
+export function SendPanel({ emailId, manual, system = false, conditional = false }: { emailId: string; manual: boolean; system?: boolean; conditional?: boolean }) {
   const router = useRouter();
   const [testTo, setTestTo] = useState("");
   const [result, setResult] = useState<EmailActionResult | null>(null);
@@ -435,6 +495,12 @@ export function SendPanel({ emailId, manual, system = false }: { emailId: string
               <CheckboxField label="Retry the ones that failed" checked={resendFailed} onCheckedChange={setResendFailed} disabled={active} />
               <CheckboxField label="Also resend to people who already received it" checked={resendAll} onCheckedChange={setResendAll} disabled={active} />
             </div>
+            {conditional ? (
+              <p className="text-muted-foreground text-sm">
+                This email has conditions, so only the guests matching them get it now. To reach the others later, remove or change the conditions, save, and press Send again: guests who already got it are skipped
+                (leave “Also resend…” unticked).
+              </p>
+            ) : null}
           </div>
         ) : null}
 

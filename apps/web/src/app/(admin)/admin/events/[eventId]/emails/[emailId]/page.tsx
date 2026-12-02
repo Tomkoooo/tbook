@@ -4,7 +4,7 @@ import { ActionError } from "@tbook/actions";
 import { eventGroupRepository } from "@tbook/db";
 import { EVENT_EMAILS, eventEmails, systemEmailDefault } from "@tbook/modules";
 import type { AttendeeFieldDef } from "@tbook/schemas";
-import { extensions, listDataListsForOrg, resolveModules, resolveTicketAttendeeFieldSchema } from "@tbook/services";
+import { extensions, listDataListsForOrg, resolveConditionChoices, resolveModules, resolveTicketAttendeeFieldSchema } from "@tbook/services";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -54,6 +54,8 @@ export default async function EmailPage({ params, searchParams }: { params: Prom
     eventSchema: event.attendeeFieldSchema as AttendeeFieldDef[],
     mode: event.attendeeFieldSchemaMode,
   });
+  // Condition values to pick from: a bus question lists every bus (one pick covers all its stops), not just the bookable ones.
+  const conditionChoices = await resolveConditionChoices(schema, { event, organizationId, groupId: event.groupId ? String(event.groupId) : null, modules });
   const lists = await listDataListsForOrg(organizationId);
   const moduleGroups = extensions
     .attendeePlaceholderProviders()
@@ -97,7 +99,7 @@ export default async function EmailPage({ params, searchParams }: { params: Prom
           active: email?.active ?? true,
           sortOrder: email?.sortOrder ?? 0,
         }}
-        fields={schema.map((field) => ({ key: field.key, label: field.label, choices: field.choices?.map((c) => ({ value: c.value, label: c.label })) ?? [] }))}
+        fields={schema.map((field) => ({ key: field.key, label: field.label, choices: conditionChoices[field.key] ?? [] }))}
         lists={lists.map((list) => ({ id: String(list._id), name: list.name, hasEmail: Boolean(list.emailColumn), columns: list.columns.map((c) => ({ key: c.key, label: c.label })) }))}
         placeholders={{
           attendee: eventEmails.ATTENDEE_PLACEHOLDERS,
@@ -110,7 +112,7 @@ export default async function EmailPage({ params, searchParams }: { params: Prom
 
       {email ? (
         <>
-          <SendPanel emailId={emailId} manual={email.trigger === "manual"} system={Boolean(systemInfo)} />
+          <SendPanel emailId={emailId} manual={email.trigger === "manual"} system={Boolean(systemInfo)} conditional={Boolean(email.conditions?.rules?.length)} />
           <SectionCard
             flush
             title="Delivery log"
