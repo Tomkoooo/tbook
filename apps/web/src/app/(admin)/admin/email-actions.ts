@@ -62,6 +62,7 @@ function readInput(form: FormData): eventEmails.EventEmailInput {
     listMatchFieldKey: text(form, "listMatchFieldKey") || null,
     conditions: readConditions(form),
     attachTicket: form.get("attachTicket") !== null,
+    ticketPerGuest: form.get("ticketPerGuest") !== null,
     active: form.get("active") !== null,
     sortOrder: Number.parseInt(text(form, "sortOrder") || "0", 10) || 0,
   };
@@ -186,5 +187,17 @@ export async function emailProgressAction(emailId: string): Promise<SendProgress
     };
   } catch {
     return null;
+  }
+}
+
+/** E-mailek → "Voucher to every guest": creates the preset manual e-mail (or opens the existing one). Nothing is sent. */
+export async function ensureTicketPerGuestEmailAction(eventId: string): Promise<EmailActionResult> {
+  try {
+    const { organizationId } = await requireEmailEvent(eventId);
+    const email = await eventEmails.ensureTicketPerGuestEmail(organizationId, eventId);
+    revalidatePath(`/admin/events/${eventId}`, "layout");
+    return { ok: true, id: String(email._id) };
+  } catch (error) {
+    return fail(error, "ensureTicketPerGuestEmailAction");
   }
 }

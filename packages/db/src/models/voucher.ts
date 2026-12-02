@@ -1,5 +1,5 @@
 import mongoose, { Schema, type Document, type Model, Types } from "mongoose";
-import { voucherStatuses, type Voucher } from "@tbook/schemas";
+import { voucherDeliveryChannels, voucherStatuses, type Voucher } from "@tbook/schemas";
 
 /** Ported from the legacy plugin's models/TBookVoucher.ts. */
 export interface IVoucher extends Document, Omit<Voucher, "id" | "organizationId" | "eventId" | "bookingId"> {
@@ -16,6 +16,16 @@ const EventSnapshotSchema = new Schema(
     startTime: { type: String, default: null },
     endTime: { type: String, default: null },
     locationAddress: { type: String, default: "" },
+  },
+  { _id: false },
+);
+
+const DeliverySchema = new Schema(
+  {
+    to: { type: String, required: true },
+    name: { type: String, default: "" },
+    at: { type: Date, required: true },
+    via: { type: String, enum: voucherDeliveryChannels, required: true },
   },
   { _id: false },
 );
@@ -39,6 +49,7 @@ const VoucherSchema = new Schema<IVoucher>(
     emailedAt: { type: Date, default: null },
     lastSentToEmail: { type: String, default: null },
     lastSentToName: { type: String, default: null },
+    deliveries: { type: [DeliverySchema], default: [] },
     checkedInAt: { type: Date, default: null },
     checkedInByUserId: { type: String, default: null },
     isTest: { type: Boolean, default: false },

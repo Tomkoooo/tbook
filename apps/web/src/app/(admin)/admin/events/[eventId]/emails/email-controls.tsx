@@ -56,6 +56,7 @@ export interface EmailFormValues {
   conditions: ConditionRow[];
   conditionLogic: "and" | "or";
   attachTicket: boolean;
+  ticketPerGuest: boolean;
   active: boolean;
   sortOrder: number;
 }
@@ -202,6 +203,13 @@ export function EmailForm({
               defaultChecked={initial.active}
             />
             {!system && effectiveAudience === "registered" ? <CheckboxField name="attachTicket" label="Attach the guest’s ticket PDF" defaultChecked={initial.attachTicket} /> : null}
+            {!system && trigger === "manual" && effectiveAudience === "registered" ? (
+              <CheckboxField
+                name="ticketPerGuest"
+                label="Voucher to every guest: only to each guest’s own e-mail address, with their own ticket; skip guests whose ticket already reached that address"
+                defaultChecked={initial.ticketPerGuest}
+              />
+            ) : null}
           </div>
           {trigger === "on_registration" ? (
             <Notice tone="info">While an automatic email is on, it replaces tBook’s default booking confirmation for this event. Each guest of a group registration gets their own copy.</Notice>

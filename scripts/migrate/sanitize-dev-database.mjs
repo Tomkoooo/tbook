@@ -137,6 +137,7 @@ async function main() {
       if (!dryRun) {
         await bookings.updateMany({}, { $set: { "customer.email": email } });
         await vouchers.updateMany({ lastSentToEmail: { $ne: null } }, { $set: { lastSentToEmail: email } });
+        await vouchers.updateMany({ "deliveries.0": { $exists: true } }, { $set: { "deliveries.$[].to": email } });
       }
     }
 

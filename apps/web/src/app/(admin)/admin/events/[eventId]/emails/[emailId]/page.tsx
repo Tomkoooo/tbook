@@ -94,6 +94,7 @@ export default async function EmailPage({ params, searchParams }: { params: Prom
           conditions: (email?.conditions?.rules ?? []).map((rule) => ({ fieldKey: rule.fieldKey, op: rule.op, value: rule.value ?? "" })),
           conditionLogic: email?.conditions?.logic ?? "and",
           attachTicket: email?.attachTicket ?? false,
+          ticketPerGuest: email?.ticketPerGuest ?? false,
           active: email?.active ?? true,
           sortOrder: email?.sortOrder ?? 0,
         }}

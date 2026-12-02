@@ -40,6 +40,17 @@ Organization                                   /admin/…
 Build links with `lib/event-routes.ts` (`eventPath`, `groupPath`). **Never use
 `?eventId=`** for a tool; filters (`view`, `from`, `to`, status…) stay in the query.
 
+### Who gets which e-mail (tickets)
+
+A booking can hold several people; `customer` is only the person who filled in the form.
+
+- **Booking e-mail** (paid/confirmed): one message to `customer.email` with every ticket of the booking (+ invoice). Skipped when the event has an active automatic event e-mail.
+- **Automatic event e-mail** (`…/emails`, "on registration"): one per guest, to the guest's own e-mail answer, else the booker.
+- **Voucher to every guest** (`…/emails`, card of the same name → a manual e-mail with `ticketPerGuest`): each guest's own ticket PDF to their own address only; guests without one are listed, and guests whose ticket already reached that address are skipped unless "Also resend…" is ticked.
+- **Booking page → Entries → Send ticket…**: one guest's ticket, to their own or a typed address.
+
+Every send that carried a ticket is logged on the voucher (`deliveries`: to, when, via `booking` / `event_email` / `admin`); the booking page shows it. Older sends: `scripts/migrate/backfill-voucher-deliveries.mjs`. Read-only check per event: `tbook-cli booking ticket-audit --event <id> [--missing]`.
+
 ## Old URLs
 
 Old URLs keep working through `legacyRedirects` in `apps/web/next.config.ts` (temporary, 307 — make

@@ -11,6 +11,9 @@ import { SectionCard } from "@/components/section-card";
 import { formatDateTime, requireAdminPage } from "@/lib/admin-page";
 import { eventPath, eventPathWith } from "@/lib/event-routes";
 import { requireEvent, requireEventModule } from "@/lib/require-module";
+import { KpiGrid, KpiTile } from "@/components/kpi-tile";
+import { Notice } from "@/components/notice";
+import { TicketPerGuestButton } from "./ticket-per-guest-button";
 
 export const dynamic = "force-dynamic";
 
@@ -28,6 +31,11 @@ export default async function EmailsPage({ params }: { params: Promise<{ eventId
   if (off) return off;
 
   const allEmails = await eventEmails.listEventEmails(eventId);
+  const tickets = await eventEmails.ticketPerGuestSummary(organizationId, eventId);
+  const unreachable = [
+    ...tickets.noAddress.map((guest) => ({ ...guest, reason: "No own e-mail address" })),
+    ...tickets.noTicket.map((guest) => ({ ...guest, reason: "No ticket issued" })),
+  ];
   const emails = allEmails.filter((email) => !eventEmails.isSystemEmailTrigger(email.trigger));
   const logs = await Promise.all(emails.map((email) => eventEmails.listEmailDeliveries(organizationId, String(email._id), { limit: 1 })));
 
@@ -107,6 +115,66 @@ export default async function EmailsPage({ params }: { params: Promise<{ eventId
             </TableBody>
           </Table>
         )}
+      </SectionCard>
+
+      <SectionCard
+        title="Voucher to every guest"
+        description="One booking can hold several people, and the booking e-mail goes only to the person who registered them. This sends every guest their own ticket (PDF) to their own e-mail address. Guests whose ticket already reached that address are skipped unless you tick “Also resend…” when sending. Guests without an address are not sent to the booker: they are listed below, and you can send them a ticket from their booking page."
+      >
+        <div className="grid gap-5">
+          <KpiGrid cols={4}>
+            <KpiTile label="Guests" value={tickets.guests} hint="live registrations" />
+            <KpiTile label="Own e-mail + ticket" value={tickets.reachable} hint="can get their own voucher" />
+            <KpiTile label="Already have it" value={tickets.alreadyHaveIt} hint="ticket reached their address" />
+            <KpiTile label="To send now" value={tickets.toSend} />
+          </KpiGrid>
+          {tickets.emails.length > 0 ? (
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <span className="text-muted-foreground">Voucher e-mail:</span>
+              {tickets.emails.map((email) => (
+                <Button key={email.id} asChild variant="outline" size="sm">
+                  <Link href={eventPath(eventId, "emails", email.id)}>
+                    {email.name} · {email.status === "idle" ? "not sent yet" : email.status}
+                  </Link>
+                </Button>
+              ))}
+            </div>
+          ) : (
+            <TicketPerGuestButton eventId={eventId} />
+          )}
+          {unreachable.length > 0 ? (
+            <>
+              <Notice tone="warning">
+                {unreachable.length} guest{unreachable.length === 1 ? "" : "s"} can’t get their own voucher by e-mail. Their ticket went only to the booker (if at all).
+              </Notice>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Guest</TableHead>
+                    <TableHead>Reg. no.</TableHead>
+                    <TableHead>Booked by</TableHead>
+                    <TableHead>Why</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {unreachable.slice(0, 100).map((guest) => (
+                    <TableRow key={`${guest.bookingId}:${guest.attendeeIndex}`}>
+                      <TableCell>
+                        <Link href={`/admin/bookings/${guest.bookingId}`} className="font-medium hover:underline">
+                          {guest.name}
+                        </Link>
+                      </TableCell>
+                      <TableCell className="text-muted-foreground tabular-nums">{guest.registrationNumber ?? "—"}</TableCell>
+                      <TableCell className="text-muted-foreground">{guest.bookedBy}</TableCell>
+                      <TableCell className="text-muted-foreground">{guest.reason}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+              {unreachable.length > 100 ? <p className="text-muted-foreground text-xs">Showing the first 100 of {unreachable.length}.</p> : null}
+            </>
+          ) : null}
+        </div>
       </SectionCard>
 
       <SectionCard

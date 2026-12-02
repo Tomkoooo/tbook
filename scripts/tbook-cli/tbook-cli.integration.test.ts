@@ -428,6 +428,52 @@ describe("tbook-cli", () => {
     });
   });
 
+  describe("booking ticket-audit", () => {
+    it("lists every guest with their own address and whether their own ticket reached it, read-only", async () => {
+      const schema = [{ key: "email", label: "E-mail", type: "email" as const, required: false, helpText: "", sortOrder: 0 }];
+      const event = await seedEvent({ name: "Audit Event", status: "active", attendeeFieldSchema: schema });
+      const booking = await BookingModel.create({
+        organizationId: new Types.ObjectId(orgId),
+        groupId: new Types.ObjectId(groupId),
+        eventId: event._id,
+        eventName: event.name,
+        customer: { name: "Anna", email: "anna@example.com", phone: "+36301234567" },
+        attendeeFieldSchema: schema,
+        attendees: [{ fields: { email: "anna@example.com" } }, { fields: { email: "bela@example.com" } }],
+        guests: 2,
+        quote: { guests: 2, ticketSubtotalHuf: 0, totalHuf: 0 },
+        totalHuf: 0,
+        status: "paid",
+      });
+      await VoucherModel.create([0, 1].map((attendeeIndex) => ({
+        eventId: event._id,
+        bookingId: booking._id,
+        attendeeIndex,
+        token: `tok-${String(booking._id)}-${attendeeIndex}`,
+        displayName: attendeeIndex === 0 ? "Anna" : "Béla",
+        eventSnapshot: { name: event.name, startDate: event.startDate, endDate: event.endDate },
+        emailedAt: new Date(),
+        lastSentToEmail: "anna@example.com",
+        deliveries: [{ to: "anna@example.com", name: "Anna", at: new Date(), via: "booking" as const }],
+      })));
+      const before = await VoucherModel.find({ bookingId: booking._id }).lean();
+
+      const lines: string[] = [];
+      const original = console.log;
+      console.log = (...args: unknown[]) => void lines.push(args.join(" "));
+      try {
+        await runBookingCommand("ticket-audit", ["--org", orgId, "--uri", uri, "--event", String(event._id), "--missing"]);
+      } finally {
+        console.log = original;
+      }
+      const output = lines.join("\n");
+      expect(output).toMatch(/toSendNow\s*:?\s*1/);
+      expect(output).toContain("bela@example.com");
+      expect(output).not.toContain("1. Anna");
+      expect(await VoucherModel.find({ bookingId: booking._id }).lean()).toEqual(before);
+    });
+  });
+
   describe("group edit", () => {
     it("dry-runs by default, then writes once confirmed, e.g. to publish a draft group", async () => {
       await runGroupCommand("edit", ["--org", orgId, "--uri", uri, "--id", groupId, "--set", "status=active"]);

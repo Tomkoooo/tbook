@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { ActionError } from "@tbook/actions";
+import { eventEmails } from "@tbook/modules";
 import { cancelBookingAttendee, getBookingDetailForOrg, setAttendeeTags } from "@tbook/services";
 import { requireOrgPermission } from "@/lib/admin-auth";
 
@@ -38,5 +39,17 @@ export async function cancelGuestAction(bookingId: string, attendeeIndex: number
     return { ok: true, message: "Guest cancelled. Their entry is void and their seat is free again." };
   } catch (error) {
     return fail(error, "cancelGuestAction");
+  }
+}
+
+/** One guest's own ticket, by e-mail, logged on their voucher. voucher:manage (like "Re-send entries"). */
+export async function sendGuestTicketAction(bookingId: string, attendeeIndex: number, toEmail: string): Promise<GuestActionResult> {
+  try {
+    const { organizationId } = await requireOrgPermission("voucher:manage");
+    const { sentTo } = await eventEmails.sendTicketToGuest(organizationId, bookingId, attendeeIndex, { toEmail: toEmail.trim() || undefined });
+    revalidatePath(`/admin/bookings/${bookingId}`);
+    return { ok: true, message: `Ticket sent to ${sentTo}.` };
+  } catch (error) {
+    return fail(error, "sendGuestTicketAction");
   }
 }

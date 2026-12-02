@@ -89,6 +89,13 @@ export interface IEventEmail extends Document {
   /** Rule set over attendee answers (the registration rule engine's shape). */
   conditions: { logic: "and" | "or"; rules: Array<{ id: string; fieldKey: string; op: string; value: string; message?: string }> } | null;
   attachTicket: boolean;
+  /**
+   * "Voucher to every guest" (manual, registered guests): each guest gets
+   * their own ticket at their own address; guests without one are left out
+   * (not sent to the booker), and guests whose ticket already reached that
+   * address are skipped unless the send resends to everyone.
+   */
+  ticketPerGuest: boolean;
   /** Automatic emails send only while active. */
   active: boolean;
   sortOrder: number;
@@ -131,6 +138,7 @@ const EventEmailSchema = new Schema<IEventEmail>(
     listMatchFieldKey: { type: String, default: null },
     conditions: { type: Schema.Types.Mixed, default: null },
     attachTicket: { type: Boolean, default: false },
+    ticketPerGuest: { type: Boolean, default: false },
     active: { type: Boolean, default: true },
     sortOrder: { type: Number, default: 0 },
     sendState: { type: Schema.Types.Mixed, default: idleState },

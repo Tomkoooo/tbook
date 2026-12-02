@@ -16,6 +16,8 @@ import { ReceiptPanel } from "./receipt-panel";
 import { AttachInvoicePanel, EditBookingPanel, MarkPaidPanel } from "./manage-panels";
 import { GuestAnswers } from "@/components/guest-answers";
 import { GuestControls } from "./guest-controls";
+import { GuestTicketButton } from "./guest-ticket-button";
+import { eventEmails } from "@tbook/modules";
 
 export const dynamic = "force-dynamic";
 
@@ -52,6 +54,10 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
   const walkIn = booking.delivery === "receipt";
   const quoteLines = ((booking.quote?.lines ?? []) as QuoteLine[]).filter((line) => line.amountHuf != null);
   const eventId = String(booking.eventId);
+  const ownEmailOf = (attendeeIndex: number) =>
+    eventEmails.attendeeOwnEmail({ booking, fields: (booking.attendees?.[attendeeIndex]?.fields ?? {}) as Record<string, string> });
+  const VIA_LABELS: Record<string, string> = { booking: "booking e-mail", event_email: "own voucher", admin: "sent by organizer" };
+  const canSendTickets = permissions.has("voucher:manage") && !walkIn;
 
   return (
     <>
@@ -380,7 +386,9 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
                   <TableHead>Attendee</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead>Checked in</TableHead>
-                  <TableHead>Emailed</TableHead>
+                  <TableHead>Own e-mail</TableHead>
+                  <TableHead>Ticket sent to</TableHead>
+                  {canSendTickets ? <TableHead /> : null}
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -392,9 +400,29 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
                       <Badge variant={toneFor(VOUCHER_STATUS_TONES, voucher.status)}>{voucher.status}</Badge>
                     </TableCell>
                     <TableCell className="text-muted-foreground">{formatDateTime(voucher.checkedInAt)}</TableCell>
-                    <TableCell className="text-muted-foreground">
-                      {voucher.emailedAt ? `${formatDateTime(voucher.emailedAt)} → ${voucher.lastSentToEmail ?? ""}` : "—"}
+                    <TableCell className="text-muted-foreground">{voucher.attendeeIndex >= 0 ? ownEmailOf(voucher.attendeeIndex) || "— (none)" : "—"}</TableCell>
+                    <TableCell className="text-muted-foreground align-top text-xs whitespace-normal">
+                      {(voucher.deliveries ?? []).length > 0 ? (
+                        <ul className="grid gap-0.5">
+                          {voucher.deliveries.map((delivery, index) => (
+                            <li key={index}>
+                              {formatDateTime(delivery.at)} → {delivery.to} ({VIA_LABELS[delivery.via] ?? delivery.via})
+                            </li>
+                          ))}
+                        </ul>
+                      ) : voucher.emailedAt ? (
+                        `${formatDateTime(voucher.emailedAt)} → ${voucher.lastSentToEmail ?? ""}`
+                      ) : (
+                        "—"
+                      )}
                     </TableCell>
+                    {canSendTickets ? (
+                      <TableCell className="text-right align-top">
+                        {voucher.status !== "void" && voucher.attendeeIndex >= 0 ? (
+                          <GuestTicketButton bookingId={String(booking._id)} attendeeIndex={voucher.attendeeIndex} ownEmail={ownEmailOf(voucher.attendeeIndex)} />
+                        ) : null}
+                      </TableCell>
+                    ) : null}
                   </TableRow>
                 ))}
               </TableBody>
