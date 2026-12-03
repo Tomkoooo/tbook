@@ -289,6 +289,17 @@ offer the entrance buttons. Counter: every entrance (default) or
 `counterScope: gate`. *Create display link* also shows one link + QR per
 entrance.
 
+**Rehearsal with test tickets**: a test booking's ticket (`isTest`, v1
+`X-TBook-Test`, `[TESZT]` e-mails) scanned at the door (QR, hand scanner,
+typed registration number; console and v2 scan) returns `result: "test"`
+(blue *TESZT belépés – próba, nem valódi vendég* with the name) instead of
+admitting it. It only stamps `testCheckInAt` / `testCheckInGate` on the
+voucher: the status stays `active`, so it can be scanned again and again and
+never counts (roster, counters, reports, exports, display counter). The
+display greets each such scan like an arrival at its entrance, with the
+*Teszt* badge; it leaves the name cloud at the next cloud refresh. A lookup
+scan still reports the ticket as not valid for entry.
+
 **Own design**: Event → Display → *Background picture* uploads a picture
 (sharp → ≤3840×2160 WebP, blob kind `display-background`, kept in the event's
 module config as `backgroundImage: /media/<hash>.webp`; the blob sweep keeps

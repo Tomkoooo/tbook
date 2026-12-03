@@ -2,7 +2,7 @@ import { MongoMemoryServer } from "mongodb-memory-server";
 import { Types } from "mongoose";
 import sharp from "sharp";
 import { BlobModel, EventModel, OrganizationModel, VoucherModel, dbConnect, dbDisconnectAll, voucherRepository } from "@tbook/db";
-import { collectReferencedBlobs, parseMediaRef } from "@tbook/services";
+import { collectReferencedBlobs, parseMediaRef, scanVoucher } from "@tbook/services";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import "../index";
 import { CheckinDisplayModel } from "./model";
@@ -185,6 +185,37 @@ describe("check-in display", () => {
       expect(all.gate).toBeNull();
       expect(all.arrivals).toHaveLength(3);
       expect((await displayFeed(token, opened.cursor, { gate: "Z" }))!.arrivals).toHaveLength(3);
+    });
+
+    it("greets a test ticket's rehearsal scans (Teszt) at its entrance, every scan again, without counting it or keeping it in the cloud", async () => {
+      const { id, token } = await gateEvent();
+      // Checked in a minute ago, so it is out of the feed's look-back and only in the count and cloud.
+      await voucher(id, "Kovács Anna", { status: "checked_in", checkedInAt: new Date(Date.now() - 60_000), checkedInGate: "A" });
+      const probe = await voucher(id, "Próba Vendég", { isTest: true });
+      const opened = (await displayFeed(token, null, { gate: "A", cloud: true }))!;
+      expect(opened.count).toBe(1);
+
+      const first = await scanVoucher(probe.token, { eventId: id, gate: "a" });
+      expect(first.result).toBe("test");
+      const a = (await displayFeed(token, opened.cursor, { gate: "A", cloud: true }))!;
+      expect(a.arrivals).toEqual([expect.objectContaining({ greeting: "Próba Vendég", name: "Próba Vendég", test: true })]);
+      expect(a.count).toBe(1);
+      expect(a.cloud?.map((entry) => entry.name)).toEqual(["Kovács Anna"]);
+      // Another entrance's screen doesn't see it; one with every entrance does.
+      expect((await displayFeed(token, opened.cursor, { gate: "B" }))!.arrivals).toEqual([]);
+      expect((await displayFeed(token, opened.cursor))!.arrivals).toHaveLength(1);
+
+      // Scanned again: a new arrival (new id), still not counted.
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      expect((await scanVoucher(probe.token, { eventId: id, gate: "A" })).result).toBe("test");
+      const again = (await displayFeed(token, opened.cursor, { gate: "A" }))!;
+      expect(again.arrivals).toHaveLength(1);
+      expect(again.arrivals[0]!.id).not.toBe(a.arrivals[0]!.id);
+      expect(again.count).toBe(1);
+
+      // Scanned without an entrance: every screen greets it.
+      await scanVoucher(probe.token, { eventId: id });
+      expect((await displayFeed(token, opened.cursor, { gate: "B" }))!.arrivals).toEqual([expect.objectContaining({ test: true })]);
     });
 
     it("counts only its own entrance when asked to", async () => {

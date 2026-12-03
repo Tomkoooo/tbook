@@ -161,6 +161,39 @@ describe("voucher-admin-service", () => {
       expect(result.result).toBe("wrong_event");
     });
 
+    it("a test ticket (TESZT) scans as a repeatable rehearsal arrival: status, counts and roster untouched", async () => {
+      const guest = await seedVoucher({ attendeeIndex: 0 });
+      const probe = await seedVoucher({ attendeeIndex: 1, isTest: true, displayName: "Próba Vendég 1", registrationNumber: "7K3M-9QX2" });
+      const before = await listCheckInRosterForOrg(orgId, eventId);
+
+      const first = await scanVoucherAsAdmin(orgId, probe.token, { eventId, gate: " a " });
+      expect(first).toMatchObject({ result: "test", voucher: { displayName: "Próba Vendég 1", testCheckInGate: "A" } });
+      expect(first.message).toMatch(/TESZT/);
+      // Again and again (also by the typed registration number): never "already checked in".
+      const second = await scanVoucherAsAdmin(orgId, "7k3m9qx2", { eventId, gate: "B" });
+      expect(second.result).toBe("test");
+      expect(second.voucher?.testCheckInGate).toBe("B");
+
+      const stored = await VoucherModel.findById(probe._id).lean();
+      expect(stored).toMatchObject({ status: "active", checkedInAt: null, checkedInGate: null, checkedInByUserId: null });
+      expect(stored?.testCheckInAt).toBeInstanceOf(Date);
+      const after = await listCheckInRosterForOrg(orgId, eventId);
+      expect({ checkedIn: after.checkedIn, outstanding: after.outstanding, total: after.total }).toEqual({ checkedIn: before.checkedIn, outstanding: before.outstanding, total: before.total });
+      expect(after.vouchers.map((v) => String(v._id))).not.toContain(String(probe._id));
+
+      // Lookup still only reports; a real guest is unaffected.
+      expect((await scanVoucherAsAdmin(orgId, probe.token, { eventId, mode: "lookup" })).result).toBe("invalid");
+      expect((await scanVoucherAsAdmin(orgId, guest.token, { eventId })).result).toBe("valid");
+    });
+
+    it("a typed registration number shared by a live guest and a test ticket admits the live guest", async () => {
+      await seedVoucher({ attendeeIndex: 1, isTest: true, registrationNumber: "AB12-CD34" });
+      const live = await seedVoucher({ attendeeIndex: 0, registrationNumber: "AB12-CD34" });
+      const outcome = await scanVoucherAsAdmin(orgId, "AB12-CD34", { eventId });
+      expect(outcome.result).toBe("valid");
+      expect(String(outcome.voucher?._id)).toBe(String(live._id));
+    });
+
     it("does not check in when mode is lookup", async () => {
       const voucher = await seedVoucher();
       const result = await scanVoucherAsAdmin(orgId, voucher.token, { eventId, mode: "lookup" });

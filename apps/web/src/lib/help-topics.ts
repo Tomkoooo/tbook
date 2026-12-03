@@ -185,6 +185,7 @@ export const HELP_TOPICS: HelpTopic[] = [
           "Zöld: beléphet. Sárga „Already checked in”: ezzel a kóddal már beléptek, a rendszer mutatja, mikor. Piros: érvénytelen vagy más eseményhez tartozik.",
           "Ha valakinél nincs kód, a lenti névsorban keresd meg név vagy regisztrációs szám alapján, és léptesd be egy koppintással.",
           "A címke szűrővel csak például a VIP vendégek listázhatók.",
+          "Teszt jegy („[TESZT]” e-mail): kék „TESZT belépés – próba, nem valódi vendég” jelzést ad, és a kivetítőn megjelenik. Akárhányszor beolvasható, nem lépteti be a jegyet és sehol nem számít bele (névsor, számláló, kimutatások).",
         ],
       },
       {
@@ -341,6 +342,7 @@ export const HELP_TOPICS: HelpTopic[] = [
           "Helyettesítők: {{name}} teljes név, {{firstName}} keresztnév (a „Horváthné Kostyó Mónika” forma is jól bontódik), {{lastName}} vezetéknév, {{field.<kulcs>}} bármely regisztrációs válasz.",
           "Esemény → Display: „Create display link”. A linket nyisd meg a kivetítőre kötött gépen (vagy olvasd be a QR-kódot), és nyomj „Teljes képernyő”-t. Bejelentkezés nem kell: a link a hozzáférés.",
           "„Send a test greeting”: a nyitott kijelzőkön megjelenik egy minta üdvözlés, így kapunyitás előtt ellenőrizheted a betűket és a színeket. Vendéget nem érint, a számlálót nem növeli.",
+          "Teljes próba: olvass be egy teszt jegyet („[TESZT]” e-mail) a beléptetőn: a neve „Teszt” jelzéssel megjelenik annak a bejáratnak a kijelzőjén, mint egy valódi érkező, de a számlálót nem növeli, és a következő felhőfrissítéskor kikerül a névfelhőből.",
         ],
       },
       {

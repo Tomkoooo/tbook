@@ -162,7 +162,8 @@ export async function voidVouchersForBooking(bookingId: string): Promise<void> {
   await voucherRepository.voidAllForBooking(bookingId);
 }
 
-export type VoucherScanResult = "valid" | "duplicate" | "invalid" | "wrong_event" | "wrong_day";
+/** `test`: a test ticket scanned at the door in rehearsal: greeted on the display, never admitted or counted. */
+export type VoucherScanResult = "valid" | "duplicate" | "invalid" | "wrong_event" | "wrong_day" | "test";
 
 export interface VoucherScanResponse {
   result: VoucherScanResult;
@@ -212,7 +213,10 @@ export async function scanVoucher(rawToken: string, opts: ScanVoucherOptions = {
     return { result: "invalid", message: "This voucher is void (booking cancelled).", voucher };
   }
   if (voucher.isTest) {
-    return { result: "invalid", message: "TEST ticket (TESZT) — not valid for entry.", voucher };
+    // A lookup only reports; a check-in scan is a rehearsal arrival (repeatable, status untouched).
+    if (opts.mode === "lookup") return { result: "invalid", message: "TEST ticket (TESZT) — not valid for entry.", voucher };
+    const stamped = await voucherRepository.recordTestCheckIn(String(voucher._id), normalizeGate(opts.gate), opts.now ?? new Date());
+    return { result: "test", message: "TEST entry (TESZT) — rehearsal, not a real guest. Shown on the display only.", voucher: stamped ?? voucher };
   }
   if (voucher.status === "checked_in") {
     return { result: "duplicate", message: "Already checked in.", voucher };

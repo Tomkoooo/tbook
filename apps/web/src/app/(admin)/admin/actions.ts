@@ -19,6 +19,7 @@ import {
   createAdminRegistration,
   markBookingPaidOffline,
   updateBookingDetails,
+  type VoucherScanResult,
 } from "@tbook/services";
 import {
   adminAttachInvoiceSchema,
@@ -102,7 +103,7 @@ export async function resendEntriesAction(bookingId: string, formData: FormData)
 }
 
 export interface ScanActionResult extends ActionResult {
-  result?: "valid" | "duplicate" | "invalid" | "wrong_event" | "wrong_day";
+  result?: VoucherScanResult;
   attendeeName?: string | null;
   /** The pass's date, for a day-pass entry. */
   validDate?: string | null;

@@ -37,8 +37,9 @@ export const voucherRepository = {
   findByToken(token: string): Promise<IVoucher | null> {
     return VoucherModel.findOne({ token }).exec();
   },
+  /** A registration number typed at the door. A live guest's entry wins; a test ticket's is found too (its scan is a rehearsal). */
   findByRegistrationNumber(eventId: string, registrationNumber: string): Promise<IVoucher | null> {
-    return VoucherModel.findOne({ eventId, registrationNumber, isTest: { $ne: true } }).exec();
+    return VoucherModel.findOne({ eventId, registrationNumber }).sort({ isTest: 1, _id: 1 }).exec();
   },
   findByBookingId(bookingId: string): Promise<IVoucher[]> {
     return VoucherModel.find({ bookingId }).sort({ attendeeIndex: 1 }).exec();
@@ -106,6 +107,18 @@ export const voucherRepository = {
     return VoucherModel.findOneAndUpdate(
       { _id: voucherId, status: "active" },
       { $set: { status: "checked_in", checkedInAt: new Date(), checkedInByUserId: userId, checkedInGate: gate } },
+      { returnDocument: "after" },
+    ).exec();
+  },
+  /**
+   * A rehearsal scan of a test ticket: only stamps when and where, so the
+   * check-in display can greet it. The status never changes, so it never
+   * counts as a check-in and can be scanned again and again.
+   */
+  recordTestCheckIn(voucherId: string, gate: string | null = null, at: Date = new Date()): Promise<IVoucher | null> {
+    return VoucherModel.findOneAndUpdate(
+      { _id: voucherId, isTest: true },
+      { $set: { testCheckInAt: at, testCheckInGate: gate } },
       { returnDocument: "after" },
     ).exec();
   },

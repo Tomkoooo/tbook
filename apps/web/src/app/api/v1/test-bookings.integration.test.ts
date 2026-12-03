@@ -281,7 +281,10 @@ describe("v1: test bookings (X-TBook-Test)", () => {
     expect(list.paidGuests).toBe(2);
     expect(list.statusTotals.reduce((sum, t) => sum + t.count, 0)).toBe(2);
     const testVoucher = await VoucherModel.findOne({ isTest: true });
-    expect((await scanVoucher(testVoucher!.token, { organizationId: orgId, eventId })).result).toBe("invalid");
+    // A scan at the door is only a rehearsal arrival (T-9): it never checks the ticket in.
+    expect((await scanVoucher(testVoucher!.token, { organizationId: orgId, eventId, mode: "lookup" })).result).toBe("invalid");
+    expect((await scanVoucher(testVoucher!.token, { organizationId: orgId, eventId })).result).toBe("test");
+    expect((await VoucherModel.findById(testVoucher!._id))?.status).toBe("active");
   });
 
   it("a test ID never blocks a live registration, and a live ID never blocks a test", async () => {
