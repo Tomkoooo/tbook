@@ -238,7 +238,7 @@ function parseCursor(value: string | null): { at: Date; exact: boolean } | null 
 
 const counted = (eventId: Types.ObjectId) => ({ eventId, isTest: { $ne: true as const }, attendeeIndex: { $gte: 0 } });
 /** This entrance's check-ins, and those made without an entrance (they show on every screen). `null` also matches a missing field. */
-const atGate = (gate: string | null) => (gate ? { checkedInGate: { $in: [gate, null] } } : {});
+const atGate = (gate: string | null, field = "checkedInGate") => (gate ? { [field]: { $in: [gate, null] } } : {});
 
 /**
  * What the screen polls: the number of guests checked in, and the arrivals
@@ -292,6 +292,28 @@ export async function displayFeed(token: string, since: string | null, options: 
     // A full page: carry on from the last one shown, so a burst is read in order (the screen skips ids it has shown).
     const last = vouchers[vouchers.length - 1]?.checkedInAt;
     if (vouchers.length === FEED_LIMIT && last && new Date(last).getTime() > from.getTime()) cursor = `${EXACT}${new Date(last).toISOString()}`;
+    // Rehearsal scans of test tickets: greeted like an arrival (with the "Teszt" badge), never counted or kept in the cloud.
+    const rehearsals = await VoucherModel.find(
+      { eventId: event._id, isTest: true, attendeeIndex: { $gte: 0 }, testCheckInAt: { $gte: from }, ...atGate(gate, "testCheckInGate") },
+      { displayName: 1, attendeeFields: 1, testCheckInAt: 1 },
+    )
+      .sort({ testCheckInAt: 1, _id: 1 })
+      .limit(FEED_LIMIT)
+      .lean()
+      .exec();
+    for (const voucher of rehearsals) {
+      const at = new Date(voucher.testCheckInAt!);
+      const input = { fullName: voucher.displayName ?? "", order: config.nameOrder, fields: (voucher.attendeeFields ?? {}) as Record<string, unknown> };
+      arrivals.push({
+        // Each scan is a new arrival on the screen (the screen skips ids it has shown).
+        id: `test-${String(voucher._id)}-${at.getTime()}`,
+        greeting: renderGreeting(config.greeting, input),
+        sub: config.subGreeting ? renderGreeting(config.subGreeting, input) : "",
+        name: nameOf(voucher.displayName),
+        at: at.toISOString(),
+        test: true,
+      });
+    }
     if (doc.testAt && doc.testAt > from) {
       const input = { fullName: doc.testName || SAMPLE_TEST_NAME, order: config.nameOrder, fields: {} };
       arrivals.push({

@@ -1,7 +1,7 @@
 "use client";
 
 import { startTransition, useActionState, useCallback, useEffect, useRef, useState } from "react";
-import { AlertTriangle, Camera, CameraOff, CheckCircle2, ScanLine, XCircle } from "lucide-react";
+import { AlertTriangle, Camera, CameraOff, CheckCircle2, FlaskConical, ScanLine, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { FormField, NativeSelect } from "@/components/form-bits";
@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 import { scanAction, type ScanActionResult } from "@/app/(admin)/admin/actions";
 import { DeviceGatePicker, useDeviceGate } from "./device-gate";
 
-type Tone = "success" | "warning" | "danger";
+type Tone = "success" | "warning" | "danger" | "test";
 
 const RESULT_TONES: Record<string, Tone> = {
   valid: "success",
@@ -18,6 +18,7 @@ const RESULT_TONES: Record<string, Tone> = {
   wrong_event: "warning",
   wrong_day: "warning",
   invalid: "danger",
+  test: "test",
 };
 
 /** Large, colour-coded result so the door staff can read it at a glance. */
@@ -25,6 +26,8 @@ const TONE_STYLES: Record<Tone, { box: string; Icon: typeof CheckCircle2 }> = {
   success: { box: "border-success/30 bg-success-muted text-success", Icon: CheckCircle2 },
   warning: { box: "border-warning/30 bg-warning-muted text-warning", Icon: AlertTriangle },
   danger: { box: "border-danger/30 bg-danger-muted text-danger", Icon: XCircle },
+  // A test ticket's rehearsal scan: plainly "worked", but not the green guest state.
+  test: { box: "border-info-border bg-info-soft text-info-soft-foreground", Icon: FlaskConical },
 };
 
 const RESULT_TITLES: Record<string, string> = {
@@ -33,6 +36,7 @@ const RESULT_TITLES: Record<string, string> = {
   wrong_event: "Wrong event",
   wrong_day: "Wrong day",
   invalid: "Not valid",
+  test: "TESZT belépés – próba, nem valódi vendég",
 };
 
 /** The same code is ignored for this long after it was read, so a held-up phone isn't scanned twice. */
@@ -89,7 +93,7 @@ export function ScanPanel({
     if (!cameraOn) input.focus();
     // Buzz on a result so the operator can look at the guest instead of the screen.
     if (state && typeof navigator !== "undefined" && "vibrate" in navigator) {
-      navigator.vibrate(state.result === "valid" ? 60 : [80, 60, 80]);
+      navigator.vibrate(state.result === "valid" || state.result === "test" ? 60 : [80, 60, 80]);
     }
   }, [state, pending]);
 

@@ -54,6 +54,8 @@ const VoucherSchema = new Schema<IVoucher>(
     checkedInByUserId: { type: String, default: null },
     checkedInGate: { type: String, default: null },
     isTest: { type: Boolean, default: false },
+    testCheckInAt: { type: Date, default: null },
+    testCheckInGate: { type: String, default: null },
   },
   { timestamps: true },
 );
@@ -61,6 +63,7 @@ const VoucherSchema = new Schema<IVoucher>(
 VoucherSchema.index({ bookingId: 1, attendeeIndex: 1 }, { unique: true });
 VoucherSchema.index({ eventId: 1, status: 1 });
 VoucherSchema.index({ eventId: 1, registrationNumber: 1 });
+VoucherSchema.index({ eventId: 1, testCheckInAt: 1 }, { partialFilterExpression: { isTest: true } });
 
 export const VoucherModel: Model<IVoucher> =
   mongoose.models.TBookVoucher ?? mongoose.model<IVoucher>("TBookVoucher", VoucherSchema, "tbookvouchers");

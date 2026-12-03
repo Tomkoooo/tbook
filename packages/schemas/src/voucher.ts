@@ -64,6 +64,10 @@ export const voucherSchema = z.object({
   checkedInGate: z.string().nullable().default(null),
   /** Ticket of a test booking: not valid for entry, left out of check-in lists. */
   isTest: z.boolean().default(false),
+  /** Last rehearsal scan of a test ticket (shown on the check-in display as "Teszt"; never a real check-in). */
+  testCheckInAt: z.date().nullable().default(null),
+  /** The entrance of that rehearsal scan. */
+  testCheckInGate: z.string().nullable().default(null),
   createdAt: z.date(),
   updatedAt: z.date(),
 });
