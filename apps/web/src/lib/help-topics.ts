@@ -181,6 +181,7 @@ export const HELP_TOPICS: HelpTopic[] = [
         heading: "Beléptetés az ajtónál",
         steps: [
           "Beléptetés → válaszd ki az eseményt.",
+          "Minden beolvasás után az egész képernyő a kimenet színére vált (zöld belépett, sárga már bent van, piros érvénytelen, kék teszt), hangjelzéssel; koppintással bezárható. Alatta az utolsó 5 beolvasás látszik, az ismételt ugyanaz a ×2 jelöléssel.",
           "Jobb alsó sarokban a „Segítség kell” gomb: egy koppintással e-mailt kap az ügyeletes csapat (a beállított Bejárattal; ha nincs, beírod, hol vagy). A címzetteket Beállítások → Segítségkérés alatt adod meg, bármennyit.",
           "Jobb alsó sarokban a „Segítség kell” gomb: egy koppintással e-mailt kap az ügyeletes csapat (a beállított Bejárattal; ha nincs, beírod, hol vagy). A címzetteket Beállítások → Segítségkérés alatt adod meg, bármennyit.",
           "Olvasd be a QR-kódot kamerával vagy kézi olvasóval, vagy írd be a regisztrációs számot és nyomj Entert.",
