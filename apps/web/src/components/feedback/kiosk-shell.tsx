@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { LogOut, Maximize, Minimize } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { HelpRequestButton } from "@/components/help-request-button";
 
 type FullscreenDocument = Document & { webkitFullscreenElement?: Element | null; webkitExitFullscreen?: () => void };
 type FullscreenElement = HTMLElement & { webkitRequestFullscreen?: () => void };
@@ -57,7 +58,7 @@ export function StartKioskButton({ href, children }: { href: string; children: R
  * full screen on/off, and Exit, which needs a second tap within 3 s so a
  * guest doesn't leave the kiosk by accident.
  */
-export function KioskShell({ exitHref, children }: { exitHref?: string; children: ReactNode }) {
+export function KioskShell({ exitHref, requestHelp, children }: { exitHref?: string; requestHelp?: (place: string) => Promise<{ ok: boolean; message?: string }>; children: ReactNode }) {
   const router = useRouter();
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [armedExit, setArmedExit] = useState(false);
@@ -102,6 +103,7 @@ export function KioskShell({ exitHref, children }: { exitHref?: string; children
         ) : null}
       </div>
       {children}
+      {requestHelp ? <HelpRequestButton send={requestHelp} /> : null}
     </div>
   );
 }

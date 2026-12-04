@@ -2,6 +2,7 @@ import "@/lib/register-modules";
 import type { Metadata } from "next";
 import { ActionError } from "@tbook/actions";
 import { ensureDbConnection } from "@tbook/db";
+import { sendHelpRequest } from "@tbook/services";
 import { feedback } from "@tbook/modules";
 import { KioskShell } from "@/components/feedback/kiosk-shell";
 import { SurveyForm, type SurveyFormAnswer } from "@/components/feedback/survey-form";
@@ -44,8 +45,24 @@ export default async function KioskPage({ params, searchParams }: { params: Prom
     }
   }
 
+  async function requestHelp(place: string) {
+    "use server";
+    try {
+      if (!(await allowPublicAction("kiosk-help", 6))) return { ok: false, message: "Egy pillanat, próbáld újra." };
+      await ensureDbConnection();
+      const context = await feedback.getKioskHelpContext(token);
+      if (!context) return { ok: false, message: "Ez a kioszk link nem aktív." };
+      await sendHelpRequest(context.organizationId, { eventName: context.eventName, place, source: "kiosk" });
+      return { ok: true };
+    } catch (error) {
+      if (error instanceof ActionError) return { ok: false, message: error.message };
+      console.error("[kiosk help]", error);
+      return { ok: false, message: "Nem sikerült. Kérj segítséget szóban." };
+    }
+  }
+
   return (
-    <KioskShell>
+    <KioskShell requestHelp={requestHelp}>
       <main className="mx-auto grid min-h-svh max-w-3xl content-center gap-8 p-6">
         <header className="grid gap-2 text-center">
           <p className="text-muted-foreground text-lg">{survey.eventName}</p>

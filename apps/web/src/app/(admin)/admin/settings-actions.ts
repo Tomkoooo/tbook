@@ -13,6 +13,7 @@ import {
   revokeInvite,
   saveBookingEmailTemplate,
   saveGeneralSettings,
+  saveHelpRequestSettings,
   saveVoucherPdfLayout,
   saveSmtpSettings,
   saveStripeSettings,
@@ -99,6 +100,14 @@ export async function saveGeneralSettingsAction(formData: FormData): Promise<Set
     const { organizationId } = await requireOrgPermission("org:update");
     await saveGeneralSettings(organizationId, { name: text(formData, "name"), currency: text(formData, "currency") });
     revalidatePath("/admin", "layout");
+    return "Saved.";
+  });
+}
+
+export async function saveHelpRequestSettingsAction(formData: FormData): Promise<SettingsActionResult> {
+  return attempt(async () => {
+    const { organizationId } = await requireOrgPermission("org:update");
+    await saveHelpRequestSettings(organizationId, { emails: text(formData, "emails") });
     return "Saved.";
   });
 }

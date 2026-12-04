@@ -324,6 +324,14 @@ export async function getKiosk(token: string): Promise<PublicSurvey | null> {
   return open ? toPublic(open.survey, open.event) : null;
 }
 
+/** Who a kiosk link belongs to — enough to route a "Segítség kell" tap (no survey content). */
+export async function getKioskHelpContext(token: string): Promise<{ organizationId: string; eventName: string } | null> {
+  if (!token || token.length < 20) return null;
+  const open = await openSurvey(await SurveyModel.findOne({ kioskTokenHash: hash(token), kind: "kiosk" }).exec());
+  if (!open?.event.organizationId) return null;
+  return { organizationId: String(open.event.organizationId), eventName: open.event.name };
+}
+
 function cleanAnswers(survey: ISurvey, raw: Record<string, unknown>): Record<string, SurveyAnswer> {
   const answers: Record<string, SurveyAnswer> = {};
   // Walk the questions in order: whether one is shown depends on the (cleaned) answers before it.
