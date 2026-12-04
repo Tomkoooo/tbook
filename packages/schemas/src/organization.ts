@@ -140,6 +140,8 @@ export const organizationSettingsSchema = z.object({
     .optional(),
   /** Outbound webhook endpoints. Absent/empty means this org has none. */
   webhooks: z.array(orgWebhookSchema).default([]),
+  /** Who gets an e-mail the moment a hostess taps "Segítség kell" (check-in, kiosk). */
+  helpRequests: z.object({ notifyEmails: z.array(z.string()).default([]) }).optional(),
 });
 export type OrganizationSettings = z.infer<typeof organizationSettingsSchema>;
 

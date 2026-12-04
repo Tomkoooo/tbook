@@ -6,6 +6,7 @@ import { SurveyForm, type SurveyFormAnswer } from "@/components/feedback/survey-
 import { requireOrgPermission } from "@/lib/admin-auth";
 import { requireAdminPage } from "@/lib/admin-page";
 import { eventPath } from "@/lib/event-routes";
+import { requestHelpAction } from "@/app/(admin)/admin/help-actions";
 import { requireEvent, requireEventModule } from "@/lib/require-module";
 
 export const dynamic = "force-dynamic";
@@ -46,9 +47,14 @@ export default async function StaffKioskPage({
     }
   }
 
+  async function requestHelp(place: string) {
+    "use server";
+    return requestHelpAction(eventId, place, "kiosk");
+  }
+
   // Full window, like the kiosk link: no console navigation for guests to tap into. Results stay on the Feedback page.
   return (
-    <KioskShell exitHref={eventPath(eventId, "kiosk")}>
+    <KioskShell exitHref={eventPath(eventId, "kiosk")} requestHelp={requestHelp}>
       <main className="mx-auto grid min-h-svh max-w-3xl content-center gap-8 p-6">
         <header className="grid gap-2 text-center">
           <p className="text-muted-foreground text-lg">{kiosk.eventName}</p>

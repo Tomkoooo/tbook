@@ -251,6 +251,16 @@ dropdown at **Point of sale**. All editable from the console (event →
 Tickets → Day pass pricing) or the CLI via `event create`/`event edit
 --day-pass-json <file>` (see below).
 
+## Help requests (Segítség kell)
+
+A floating "Segítség kell" button on the check-in screen (place = the device's
+Bejárat, typed in when none is set) and on the feedback kiosk (link and staff
+screen; the hostess types where she is). A tap e-mails every address listed
+in Settings → Segítségkérés (`settings.helpRequests.notifyEmails`, any number),
+through the org's own SMTP when set up, otherwise the platform mailer.
+Nothing is stored; the kiosk link action is rate limited. Code:
+`packages/services/src/help-request-service.ts`, `components/help-request-button.tsx`.
+
 ## Check-in display (kivetítő)
 
 A projector screen at the entrance (module `checkin-display`): the number of

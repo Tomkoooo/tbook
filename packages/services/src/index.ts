@@ -54,6 +54,7 @@ export * from "./api-key";
 export * from "./org-auth";
 export * from "./org-service";
 export * from "./org-settings-service";
+export * from "./help-request-service";
 export * from "./booking-validation";
 export * from "./booking-service";
 export * from "./multi-booking-service";

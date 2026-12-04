@@ -41,6 +41,8 @@ export interface OrganizationSettingsView {
     receiptTemplate: "A" | "N";
   };
   bookingEmail: BookingEmailTemplate & { isCustom: boolean };
+  /** Addresses mailed when a hostess asks for help. */
+  helpRequestEmails: string[];
 }
 
 async function loadOrg(organizationId: string) {
@@ -92,7 +94,23 @@ export async function getOrganizationSettings(organizationId: string): Promise<O
       ...resolveBookingEmailTemplate(templates?.bookingConfirmation, templates?.voucherDelivery),
       isCustom: Boolean(custom && (custom.subject?.trim() || !isBlankEmailBody(custom.body))),
     },
+    helpRequestEmails: [...(s.helpRequests?.notifyEmails ?? [])],
   };
+}
+
+/** "a@x.hu, b@y.hu; c@z.hu" / one per line → clean, lower-cased, unique addresses. Throws on a bad one. */
+export function parseNotifyEmails(raw: string): string[] {
+  const parts = raw.split(/[\s,;]+/).map((part) => part.trim().toLowerCase()).filter(Boolean);
+  const bad = parts.find((part) => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(part));
+  if (bad) throw ActionError.validation(`„${bad}” nem érvényes e-mail cím.`);
+  if (parts.length > 20) throw ActionError.validation("Legfeljebb 20 cím adható meg.");
+  return [...new Set(parts)];
+}
+
+export async function saveHelpRequestSettings(organizationId: string, input: { emails: string }): Promise<void> {
+  await loadOrg(organizationId);
+  const notifyEmails = parseNotifyEmails(input.emails);
+  await organizationRepository.updateById(organizationId, { "settings.helpRequests.notifyEmails": notifyEmails } as never);
 }
 
 export async function saveGeneralSettings(organizationId: string, input: { name: string; currency: string }): Promise<void> {

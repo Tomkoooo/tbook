@@ -23,6 +23,7 @@ import { ScanPanel } from "./scan-panel";
 import { RevertCheckInButton } from "./revert-check-in-button";
 import { RosterCheckInButton } from "./roster-check-in-button";
 import { LiveRefresh } from "./live-refresh";
+import { CheckInHelp } from "./check-in-help";
 import { DoorOpen, Download, Ticket, TicketCheck, UserX } from "lucide-react";
 
 export const dynamic = "force-dynamic";
@@ -101,6 +102,7 @@ export default async function CheckInEventPage({
       </KpiGrid>
 
       {hasPermissionOrFallback(permissions, "voucher:scan") ? <ScanPanel eventId={eventId} today={todayDayKey(new Date())} days={days} gates={gates} /> : null}
+      {hasPermissionOrFallback(permissions, "voucher:scan") ? <CheckInHelp eventId={eventId} gates={gates} /> : null}
 
       <FilterBar action={eventPath(eventId, "check-in")} clearHref={eventPath(eventId, "check-in")} activeCount={activeFilters}>
         <FormField label="Search" htmlFor="search" className="sm:col-span-2">

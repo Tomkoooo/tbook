@@ -132,6 +132,7 @@ const OrganizationSchema = new Schema<IOrganization>(
         createdAt: { type: Date, default: null },
       },
       webhooks: { type: [WebhookSchema], default: undefined },
+      helpRequests: { notifyEmails: { type: [String], default: undefined } },
     },
     modules: { type: Schema.Types.Mixed, default: {} },
     createdBy: { type: Schema.Types.ObjectId, ref: "User", default: null },

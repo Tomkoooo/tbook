@@ -181,6 +181,8 @@ export const HELP_TOPICS: HelpTopic[] = [
         heading: "Beléptetés az ajtónál",
         steps: [
           "Beléptetés → válaszd ki az eseményt.",
+          "Jobb alsó sarokban a „Segítség kell” gomb: egy koppintással e-mailt kap az ügyeletes csapat (a beállított Bejárattal; ha nincs, beírod, hol vagy). A címzetteket Beállítások → Segítségkérés alatt adod meg, bármennyit.",
+          "Jobb alsó sarokban a „Segítség kell” gomb: egy koppintással e-mailt kap az ügyeletes csapat (a beállított Bejárattal; ha nincs, beírod, hol vagy). A címzetteket Beállítások → Segítségkérés alatt adod meg, bármennyit.",
           "Olvasd be a QR-kódot kamerával vagy kézi olvasóval, vagy írd be a regisztrációs számot és nyomj Entert.",
           "Zöld: beléphet. Sárga „Already checked in”: ezzel a kóddal már beléptek, a rendszer mutatja, mikor. Piros: érvénytelen vagy más eseményhez tartozik.",
           "Ha valakinél nincs kód, a lenti névsorban keresd meg név vagy regisztrációs szám alapján, és léptesd be egy koppintással.",
@@ -319,6 +321,7 @@ export const HELP_TOPICS: HelpTopic[] = [
         heading: "Kioszk (tablet a helyszínen)",
         text: [
           "Hozz létre „Kiosk” típusú kérdőívet (pl. jósda, kaszinó, catering).",
+          "A „Segítség kell” gomb a kioszkon is ott van: a hostess beírja, hol van, és a Segítségkérés címzettjei azonnal e-mailt kapnak.",
           "Indítás linkkel: a kioszk oldalán „Kiosk link”. Nyisd meg a tableten, bejelentkezés nem kell.",
           "Indítás szerepkörrel: Csapat → szerepkörök → sablon: „Kioszk” (feedback:kiosk). A munkatárs bejelentkezik a tableten, és a Kioszk menüben elindítja.",
           "Minden válasz után a képernyő pár másodperc múlva alaphelyzetbe áll.",
