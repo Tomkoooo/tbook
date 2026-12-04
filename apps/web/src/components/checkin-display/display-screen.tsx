@@ -18,6 +18,8 @@ const COUNT_ANIMATION_MS = 900;
 /** The cloud is re-read now and then, so an undone check-in leaves it and a missed one joins. */
 const CLOUD_REFRESH_MS = 5 * 60 * 1000;
 const CLOUD_LIMIT = 1500;
+/** The same guest is not greeted again within this time. */
+const REPEAT_GREETING_MS = 60_000;
 /** How long the big name takes to fly into its place in the cloud. */
 const LAND_MS = 1400;
 
@@ -248,6 +250,7 @@ export function DisplayScreen({
   const [showControls, setShowControls] = useState(true);
   const cursor = useRef<string | null>(null);
   const seen = useRef<Set<string>>(new Set());
+  const greeted = useRef<Map<string, number>>(new Map());
   const configRef = useRef(config);
   configRef.current = config;
   const greetingRef = useRef<HTMLDivElement>(null);
@@ -265,6 +268,28 @@ export function DisplayScreen({
       return added.length ? [...names, ...added].slice(-CLOUD_LIMIT) : names;
     });
   }, []);
+
+  // The TV remembers the names (up to CLOUD_LIMIT, hundreds is fine): a reloaded or offline screen shows them at once; the server's list replaces them as soon as it answers.
+  const storageKey = `tbook.display.cloud.${token.slice(-8)}.${requestedGate ?? ""}`;
+  useEffect(() => {
+    try {
+      const stored = JSON.parse(window.localStorage.getItem(storageKey) ?? "[]") as CloudName[];
+      if (Array.isArray(stored)) setCloud((names) => (names.length ? names : stored.filter((e) => e && typeof e.id === "string" && typeof e.name === "string").slice(-CLOUD_LIMIT)));
+    } catch {
+      // No storage (private mode) or damaged data: the server's list is enough.
+    }
+  }, [storageKey]);
+  useEffect(() => {
+    if (cloud.length === 0) return;
+    const timer = setTimeout(() => {
+      try {
+        window.localStorage.setItem(storageKey, JSON.stringify(cloud.slice(-CLOUD_LIMIT)));
+      } catch {
+        // Full or unavailable: skip.
+      }
+    }, 1000);
+    return () => clearTimeout(timer);
+  }, [cloud, storageKey]);
 
   // Poll the feed; keep the last state through network blips.
   useEffect(() => {
@@ -301,15 +326,23 @@ export function DisplayScreen({
             // The server's list is the truth; names still waiting for their greeting join when it starts.
             if (feed.cloud) setCloud(feed.cloud.slice(-CLOUD_LIMIT));
           }
-          const fresh = feed.arrivals.filter((arrival) => !seen.current.has(arrival.id));
-          for (const arrival of fresh) seen.current.add(arrival.id);
+          // The same guest read twice (a double scan, a rehearsal ticket) is greeted once.
+          const now = Date.now();
+          const fresh = feed.arrivals.filter((arrival) => {
+            if (seen.current.has(arrival.id)) return false;
+            seen.current.add(arrival.id);
+            if (now - (greeted.current.get(arrival.key) ?? 0) < REPEAT_GREETING_MS) return false;
+            greeted.current.set(arrival.key, now);
+            return true;
+          });
+          if (greeted.current.size > 500) greeted.current = new Map([...greeted.current].slice(-200));
           if (seen.current.size > 2000) seen.current = new Set([...seen.current].slice(-500));
           if (fresh.length) {
             setQueue((waiting) => {
               const all = [...waiting, ...fresh];
               // Skipped greetings (a burst at the door) still join the cloud.
               const skipped = all.slice(0, Math.max(0, all.length - MAX_BACKLOG));
-              if (skipped.length) addToCloud(skipped.map((arrival) => ({ id: arrival.id, name: arrival.name })));
+              if (skipped.length) addToCloud(skipped.map((arrival) => ({ id: arrival.key, name: arrival.name })));
               return all.slice(-MAX_BACKLOG);
             });
           }
@@ -333,7 +366,7 @@ export function DisplayScreen({
     const next = queue[0]!;
     setCurrent(next);
     setQueue((waiting) => waiting.slice(1));
-    if (configRef.current.nameCloud) addToCloud([{ id: next.id, name: next.name }]);
+    if (configRef.current.nameCloud) addToCloud([{ id: next.key, name: next.name }]);
   }, [current, queue, addToCloud]);
 
   useEffect(() => {
@@ -346,7 +379,7 @@ export function DisplayScreen({
       // "Kúszik": the big name shrinks and flies into its place in the cloud, then the next one comes.
       const box = greetingRef.current;
       const text = greetingTextRef.current;
-      const target = cloudRef.current?.querySelector<HTMLElement>(`[data-cloud-id="${CSS.escape(current.id)}"]`);
+      const target = cloudRef.current?.querySelector<HTMLElement>(`[data-cloud-id="${CSS.escape(current.key)}"]`);
       if (!configRef.current.nameCloud || !box || !text || !target || reducedMotion() || typeof box.animate !== "function") {
         setCurrent(null);
         return;
@@ -428,7 +461,7 @@ export function DisplayScreen({
         </p>
       </header>
 
-      {withCloud ? <NameCloud names={cloud} hiddenId={greeting?.id ?? null} dim={Boolean(greeting) && !landing} cloudRef={cloudRef} size={cloudArea} /> : null}
+      {withCloud ? <NameCloud names={cloud} hiddenId={greeting?.key ?? null} dim={Boolean(greeting) && !landing} cloudRef={cloudRef} size={cloudArea} /> : null}
 
       <section className={styles.stage} aria-live="polite">
         {withCloud && greeting ? <div className={`${styles.veil} ${landing ? styles.veilOff : ""}`} aria-hidden /> : null}
@@ -440,7 +473,6 @@ export function DisplayScreen({
               {greeting.greeting}
             </p>
             {greeting.sub ? <p className={styles.subText}>{greeting.sub}</p> : null}
-            {greeting.test ? <p className={styles.testBadge}>Teszt</p> : null}
           </div>
         ) : withCloud ? null : (
           <div key="idle" className={styles.idle}>

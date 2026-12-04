@@ -98,7 +98,7 @@ describe("check-in display", () => {
     await checkIn(anna._id);
     const next = (await displayFeed(token, opened.cursor))!;
     expect(next.count).toBe(1);
-    expect(next.arrivals).toEqual([{ id: String(anna._id), greeting: "Szia, Mónika!", name: "Horváthné Kostyó Mónika", sub: "MVM Démász", at: expect.any(String) }]);
+    expect(next.arrivals).toEqual([{ id: String(anna._id), key: String(anna._id), greeting: "Szia, Mónika!", name: "Horváthné Kostyó Mónika", sub: "MVM Démász", at: expect.any(String) }]);
 
     // Nothing private on the wire: no registration number, e-mail or raw answers.
     const wire = JSON.stringify(next);
@@ -211,6 +211,9 @@ describe("check-in display", () => {
       const again = (await displayFeed(token, opened.cursor, { gate: "A" }))!;
       expect(again.arrivals).toHaveLength(1);
       expect(again.arrivals[0]!.id).not.toBe(a.arrivals[0]!.id);
+      // …but it is the same guest (key), which the screen greets once within a minute.
+      expect(again.arrivals[0]!.key).toBe(String(probe._id));
+      expect(a.arrivals[0]!.key).toBe(String(probe._id));
       expect(again.count).toBe(1);
 
       // Scanned without an entrance: every screen greets it.

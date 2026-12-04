@@ -237,29 +237,12 @@
 }
 
 .greetingLanding .subText,
-.greetingLanding .testBadge {
-  opacity: 0;
-  transition: opacity 0.3s ease;
-}
-
 .subText {
   margin: 0;
   font-size: clamp(1.25rem, 4.5vmin, 4.5rem);
   font-weight: 500;
   color: var(--display-muted);
   animation: greet-in 0.9s cubic-bezier(0.16, 1, 0.3, 1) 0.25s both;
-}
-
-.testBadge {
-  justify-self: center;
-  margin: 0;
-  padding: 0.6vmin 2vmin;
-  border: 2px dashed var(--display-accent);
-  border-radius: 999px;
-  font-size: clamp(0.9rem, 2.2vmin, 2rem);
-  letter-spacing: 0.2em;
-  text-transform: uppercase;
-  color: var(--display-accent);
 }
 
 .glow .greetingText {

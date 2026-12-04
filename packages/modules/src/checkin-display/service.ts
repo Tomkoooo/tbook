@@ -183,6 +183,8 @@ export async function getDisplay(token: string): Promise<PublicDisplay | null> {
 
 export interface DisplayArrival {
   id: string;
+  /** The guest's voucher (or "sample" for the test greeting): the same guest scanned twice is one guest on the screen. */
+  key: string;
   greeting: string;
   sub: string;
   /** The guest's name as it goes into the name cloud after the greeting ("" when the cloud is off). */
@@ -283,6 +285,7 @@ export async function displayFeed(token: string, since: string | null, options: 
       const input = { fullName: voucher.displayName ?? "", order: config.nameOrder, fields: (voucher.attendeeFields ?? {}) as Record<string, unknown> };
       arrivals.push({
         id: String(voucher._id),
+        key: String(voucher._id),
         greeting: renderGreeting(config.greeting, input),
         sub: config.subGreeting ? renderGreeting(config.subGreeting, input) : "",
         name: nameOf(voucher.displayName),
@@ -307,6 +310,7 @@ export async function displayFeed(token: string, since: string | null, options: 
       arrivals.push({
         // Each scan is a new arrival on the screen (the screen skips ids it has shown).
         id: `test-${String(voucher._id)}-${at.getTime()}`,
+        key: String(voucher._id),
         greeting: renderGreeting(config.greeting, input),
         sub: config.subGreeting ? renderGreeting(config.subGreeting, input) : "",
         name: nameOf(voucher.displayName),
@@ -318,6 +322,7 @@ export async function displayFeed(token: string, since: string | null, options: 
       const input = { fullName: doc.testName || SAMPLE_TEST_NAME, order: config.nameOrder, fields: {} };
       arrivals.push({
         id: `test-${doc.testAt.getTime()}`,
+        key: "sample",
         greeting: renderGreeting(config.greeting, input),
         sub: config.subGreeting ? renderGreeting(config.subGreeting, input) : "",
         name: nameOf(input.fullName),
