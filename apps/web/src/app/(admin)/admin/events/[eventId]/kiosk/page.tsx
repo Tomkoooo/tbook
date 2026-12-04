@@ -3,6 +3,7 @@ import { Tablet } from "lucide-react";
 import { FEEDBACK, feedback } from "@tbook/modules";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/empty-state";
+import { StartKioskButton } from "@/components/feedback/kiosk-shell";
 import { PageTitle } from "@/components/page-title";
 import { SectionCard } from "@/components/section-card";
 import { requireAdminPage } from "@/lib/admin-page";
@@ -28,7 +29,7 @@ export default async function KioskListPage({ params }: { params: Promise<{ even
       <PageTitle
         title="Kiosk"
         back={{ href: eventPath(eventId), label: event.name }}
-        description="Start a rating kiosk on this tablet. Answers are anonymous and the screen resets after each one."
+        description="Start a rating kiosk on this tablet: it opens full screen, answers are anonymous and the screen resets after each one. To leave, tap Exit kiosk (top right) twice."
         actions={
           canManage ? (
             <Button asChild variant="outline">
@@ -47,9 +48,7 @@ export default async function KioskListPage({ params }: { params: Promise<{ even
                 <p className="text-muted-foreground text-sm">{event.name}</p>
                 <p className="font-medium">{kiosk.title}</p>
                 <div>
-                  <Button asChild>
-                    <Link href={eventPath(eventId, "kiosk", String(kiosk._id))}>Start kiosk</Link>
-                  </Button>
+                  <StartKioskButton href={eventPath(eventId, "kiosk", String(kiosk._id))}>Start kiosk</StartKioskButton>
                 </div>
               </li>
             ))}

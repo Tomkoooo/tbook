@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { ActionError } from "@tbook/actions";
 import { ensureDbConnection } from "@tbook/db";
 import { feedback } from "@tbook/modules";
+import { KioskShell } from "@/components/feedback/kiosk-shell";
 import { SurveyForm, type SurveyFormAnswer } from "@/components/feedback/survey-form";
 import { allowPublicAction } from "@/lib/public-rate-limit";
 
@@ -44,22 +45,24 @@ export default async function KioskPage({ params, searchParams }: { params: Prom
   }
 
   return (
-    <main className="mx-auto grid min-h-svh max-w-3xl content-center gap-8 p-6">
-      <header className="grid gap-2 text-center">
-        <p className="text-muted-foreground text-lg">{survey.eventName}</p>
-        <h1 className="text-4xl font-semibold">{survey.title}</h1>
-        {survey.intro ? <p className="text-muted-foreground text-xl whitespace-pre-line">{survey.intro}</p> : null}
-      </header>
-      <SurveyForm
-        questions={survey.questions}
-        ratingMax={survey.ratingMax}
-        mode="kiosk"
-        needsCode={false}
-        thankYou={survey.thankYou}
-        submit={submit}
-        storageKey={survey.id}
-        testMode={testMode}
-      />
-    </main>
+    <KioskShell>
+      <main className="mx-auto grid min-h-svh max-w-3xl content-center gap-8 p-6">
+        <header className="grid gap-2 text-center">
+          <p className="text-muted-foreground text-lg">{survey.eventName}</p>
+          <h1 className="text-4xl font-semibold">{survey.title}</h1>
+          {survey.intro ? <p className="text-muted-foreground text-xl whitespace-pre-line">{survey.intro}</p> : null}
+        </header>
+        <SurveyForm
+          questions={survey.questions}
+          ratingMax={survey.ratingMax}
+          mode="kiosk"
+          needsCode={false}
+          thankYou={survey.thankYou}
+          submit={submit}
+          storageKey={survey.id}
+          testMode={testMode}
+        />
+      </main>
+    </KioskShell>
   );
 }
